@@ -1,0 +1,28 @@
+name: Build and verify 1.0.3
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-1.0.3.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 119c54b91f82bd498a6892097d4df9f9a73f922a
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20.10.0'
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - run: |
+          node --check main.js
+          echo '1111336094d37e4bcf3af78e6bfa6c83dc055486f153404f87df0a822c0cb551  main.js' | sha256sum --check
+      - name: Attach verified main.js
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload 1.0.3 main.js --repo "$GITHUB_REPOSITORY"
