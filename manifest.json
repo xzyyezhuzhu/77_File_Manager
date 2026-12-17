@@ -1,0 +1,9 @@
+{
+  "id": "77-file-manager",
+  "name": "77 File Manager",
+  "version": "1.0.3",
+  "minAppVersion": "1.15.1",
+  "author": "77",
+  "description": "Organize files in two panes with custom icons, drag-and-drop sorting, folder search and a plain text editor.",
+  "isDesktopOnly": true
+}

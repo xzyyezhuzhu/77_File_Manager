@@ -1,2 +1,44 @@
-# 77_File_Manager
-A two-pane file manager for Obsidian with custom icons, drag-and-drop organization, search and a plain text editor for macOS and Windows.
+# 77 File Manager
+
+Browse your Obsidian vault in two panes. Keep top-level folders on the left, explore their contents on the right, and open notes in the editor without losing your place.
+
+[简体中文](README_CN.md) · [Download 1.0.3](https://github.com/xzyyezhuzhu/77_File_Manager/releases/tag/1.0.3) · [Report an issue](https://github.com/xzyyezhuzhu/77_File_Manager/issues)
+
+## Get started
+
+Requires Obsidian desktop 1.15.1 or newer. Designed for macOS and Windows. No additional community plugin is required.
+
+1. Download **main.js**, **manifest.json** and **styles.css** from the same release.
+2. Place the three files in your vault under `.obsidian/plugins/77-file-manager/`.
+3. Restart Obsidian and enable **77 File Manager** in **Settings → Community plugins**.
+4. Click the folders icon in the ribbon. The interface starts in Chinese. Open the plugin settings and press **English** in the first row to switch languages.
+
+## Organize a vault
+
+| Action | How |
+| --- | --- |
+| Choose an icon | Right-click a top-level folder to select an SVG or restore suggestions based on its English or Chinese name. Switch to colored notebooks in settings. |
+| Customize file types | Right-click a file to change its extension-wide icon, use the associated application icon or restore the suggested icon. Optionally mirror icons in tabs. |
+| Reorder | Drag top-level folders or drop between sibling rows when the insertion line appears. This changes the displayed order. |
+| Move | Drop on a highlighted folder, including a folder in the left pane. This changes the actual file path. |
+| Copy, cut and paste | Use the context menu or Cmd/Ctrl + C, X and V inside the manager. Press Esc to cancel a cut. Copies get a numbered suffix on conflict. Moves stop on conflict. |
+| Search | Search the selected folder and its descendants by name or path. Sort by name, type, dates, size or custom order. |
+| Edit text | Configure plain text extensions in advanced settings. The editor supports line numbers, wrapping, autosave and Huawei VRP highlighting. |
+
+## Desktop integration and privacy
+
+- A custom SVG can be added under the plugin's own `icons/` folder. The bundled icons work offline.
+- File operations affect your vault. Back up important files before bulk moves. The internal clipboard stays inside the plugin.
+- Default application lookup uses macOS AppKit via osascript or Windows PowerShell and Electron. The plugin can launch VS Code or your system's associated app. Only open external files you trust. Keep confirmation enabled when working with unfamiliar files.
+- Optional minimize-on-close affects the main vault window. Use the plugin command to close it without minimizing. Pane width and external confirmation preferences are device-specific.
+- No account, telemetry or remote icon service is required by the plugin.
+
+## Build from source
+
+Use Node.js 20 and npm. Run `npm ci`, then `npm run build`. Copy the generated `main.js` alongside the root manifest and stylesheet into a test vault. Do not commit your vault or local data.json.
+
+`entry.js` contains the views, settings, file operations and platform integrations. The build packs the SVG collection from `icons-*.json` and includes the grammar and WebAssembly runtime for offline use.
+
+## License
+
+Original code © 2026 77, released under the [MIT License](LICENSE). Third-party works retain their respective licenses. See [third-party notices](NOTICE.txt) and [Huawei VRP Syntax license](LICENSE-VRP.txt).

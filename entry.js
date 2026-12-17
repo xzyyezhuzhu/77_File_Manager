@@ -1,0 +1,2223 @@
+var { Plugin, TextFileView, ItemView, PluginSettingTab, Setting, Notice, Menu, Modal, Platform, getIcon, setIcon, TFolder } = require("obsidian");
+var ID = "77-file-manager";
+var NAME = "77 File Manager";
+var swatches = ["#4083d3", "#166cae", "#9657c9", "#e75f74", "#b68446", "#11aa99", "#7b89a2", "#cc538c", "#6270d6", "#de872d", "#66a04d", "#298da8"];
+function autoColor(name) {
+  const n = Array.from(name).reduceRight((n2, c) => (n2 * 11 + c.codePointAt(0)) % swatches.length, 0);
+  return swatches[n];
+}
+function openPath(folder, root) {
+  const path = /* @__PURE__ */ new Set();
+  for (let p = folder; p && p !== root && !p.isRoot(); p = p.parent) path.add(p);
+  return path;
+}
+var recommended = { cloud: "77-mdi/cloud.svg", datacom: "77-mdi/lan.svg", temporary: "77-mdi/folder-clock.svg", excalidraw: "myicons/excalidraw.svg", learn: "77-mdi/book-open-page-variant.svg", postgraduate: "77-mdi/school.svg" };
+var english77 = false;
+var tr77 = (zh, en) => english77 ? en : zh;
+var NATIVE77 = ":system-app:";
+var TEXT_ID = "fm77-plain-text";
+var protectedExt = new Set("md markdown canvas base pdf doc docx docm dot dotx rtf odt xls xlsx xlsm ppt pptx epub pages numbers key jpg jpeg gif png bmp webp svg ico avif heic wav webm mp3 mp4 mov m4a ogg flac zip rar gz 7z tar exe dll bin wasm pcap pcapng".split(" "));
+function parseExtensions(text) {
+  const extensions = [], bad = [];
+  for (const token of text.toLowerCase().split(/[\s,，;；、]+/).filter(Boolean)) {
+    const ext = token.replace(/^\./, "");
+    if (!/^[a-z0-9][a-z0-9_+-]{0,31}$/.test(ext) || protectedExt.has(ext)) bad.push(token);
+    else if (!extensions.includes(ext)) extensions.push(ext);
+  }
+  return { extensions, bad };
+}
+var { EditorView, Decoration, ViewPlugin, lineNumbers, keymap, highlightActiveLine, highlightActiveLineGutter } = require("@codemirror/view");
+var { EditorState, Compartment } = require("@codemirror/state");
+var { history, historyKeymap, defaultKeymap, indentWithTab } = require("@codemirror/commands");
+var tm = require("vscode-textmate");
+var onig = require("vscode-oniguruma");
+var scopes = require("./scopes.json");
+var marks = new Map(scopes.map((s, i) => [s, Decoration.mark({ class: "vrp77-" + i })]));
+async function grammar77() {
+  const bytes = require("vscode-oniguruma/release/onig.wasm");
+  await onig.loadWASM(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+  const grammar = require("./vrp.tmLanguage.json");
+  const variants = await Promise.all([0, 1, 2, 3].map(async (mask) => {
+    const copy = JSON.parse(JSON.stringify(grammar));
+    for (const rule of copy.repository.keywords.patterns) {
+      if (!(mask & 1)) rule.match = rule.match.replace("|[^(](.*)\\sdown", "");
+      if (!(mask & 2)) rule.match = rule.match.replace("|(.*)\\sDown", "");
+    }
+    const registry = new tm.Registry({ onigLib: Promise.resolve(onig), loadGrammar: async (s) => s === copy.scopeName ? copy : null });
+    return registry.loadGrammar(copy.scopeName);
+  }));
+  return { tokenizeLine(text, ...args) {
+    const mask = (/[\s\p{White_Space}]down/u.test(text) ? 1 : 0) | (/[\s\p{White_Space}]Down/u.test(text) ? 2 : 0);
+    return variants[mask].tokenizeLine(text, ...args);
+  } };
+}
+function visible77(view, grammar) {
+  const ranges = [], doc = view.state.doc;
+  let last = 0;
+  for (const { from, to } of view.visibleRanges) {
+    const end = doc.lineAt(to).number;
+    for (let i = Math.max(last + 1, doc.lineAt(from).number); i <= end; i++) {
+      last = i;
+      const line = doc.line(i);
+      if (!line.length || line.length > 16384) continue;
+      for (const t of grammar.tokenizeLine(line.text, tm.INITIAL).tokens) {
+        const mark = marks.get(t.scopes.at(-1)), stop = Math.min(t.endIndex, line.length);
+        if (mark && t.startIndex < stop) ranges.push(mark.range(line.from + t.startIndex, line.from + stop));
+      }
+    }
+  }
+  return Decoration.set(ranges);
+}
+function highlight77(grammar) {
+  return ViewPlugin.fromClass(class {
+    constructor(view) {
+      this.decorations = visible77(view, grammar);
+    }
+    update(u) {
+      if (u.docChanged || u.viewportChanged) this.decorations = visible77(u.view, grammar);
+    }
+  }, { decorations: (v) => v.decorations });
+}
+var Plain77 = class extends TextFileView {
+  constructor(leaf, owner) {
+    super(leaf);
+    this.owner77 = owner;
+    this.contentEl.addClass("fm77-text");
+    this.options77 = new Compartment();
+    this.area77 = new EditorView({ parent: this.contentEl, state: this.state77("") });
+    this.warning77 = this.contentEl.createDiv("fm77-warning");
+    this.warning77.hidden = true;
+    this.register(() => this.area77.destroy());
+  }
+  getViewType() {
+    return TEXT_ID;
+  }
+  getIcon() {
+    return "file-text";
+  }
+  getDisplayText() {
+    return this.file?.name || tr77("\u7EAF\u6587\u672C", "Plain text");
+  }
+  options() {
+    const p = this.owner77;
+    return [p.s.wrap77 ? EditorView.lineWrapping : [], p.s.vrp77 && p.syntax77 ? p.syntax77 : []];
+  }
+  state77(doc) {
+    return EditorState.create({ doc, extensions: [
+      this.options77.of(this.options()),
+      lineNumbers(),
+      history(),
+      highlightActiveLine(),
+      highlightActiveLineGutter(),
+      EditorState.readOnly.of(!!this.unsafe77),
+      EditorView.editable.of(!this.unsafe77),
+      EditorView.contentAttributes.of({ "aria-label": tr77("\u7EAF\u6587\u672C\u7F16\u8F91\u5668", "Plain text editor"), spellcheck: "false", autocapitalize: "off", autocomplete: "off", autocorrect: "off" }),
+      keymap.of([{ key: "Mod-s", run: () => {
+        if (!this.unsafe77) this.save().catch((err) => new Notice(err.message));
+        return true;
+      } }, ...historyKeymap, ...defaultKeymap, indentWithTab]),
+      EditorView.updateListener.of((u) => {
+        if (u.docChanged && !this.unsafe77) {
+          if (this.owner77.s.autoSave77) this.requestSave();
+          else this.dirty = true;
+        }
+      })
+    ] });
+  }
+  wrap77() {
+    this.area77.dispatch({ effects: this.options77.reconfigure(this.options()) });
+  }
+  updateWarning77(unsafe = this.unsafe77) {
+    this.warning77.hidden = !unsafe;
+    this.warning77.setText(unsafe ? tr77("\u6587\u4EF6\u53EF\u80FD\u4E3A\u4E8C\u8FDB\u5236\u6216\u975E UTF-8 \u7F16\u7801\uFF0C\u5DF2\u7528\u53EA\u8BFB\u6A21\u5F0F\u6253\u5F00\u3002", "This file may be binary or use a different encoding. Opened as read-only.") : "");
+  }
+  setViewData(value, clear) {
+    this.original77 = value;
+    this.initial77 = value.replace(/\r\n?/g, "\n");
+    this.eol77 = value.match(/\r\n|\n|\r/)?.[0] || "\n";
+    const unsafe = value.includes("\0") || value.includes("\uFFFD");
+    this.updateWarning77(unsafe);
+    if (clear || unsafe !== this.unsafe77 || this.area77.state.doc.toString() !== this.initial77) {
+      this.unsafe77 = unsafe;
+      this.area77.setState(this.state77(this.initial77));
+      this.area77.scrollDOM.scrollTop = 0;
+    }
+  }
+  getViewData() {
+    const text = this.area77.state.doc.toString();
+    if (this.unsafe77 || text === this.initial77) return this.original77 ?? "";
+    return this.eol77 === "\n" ? text : text.replace(/\n/g, this.eol77);
+  }
+  clear() {
+    this.setViewData("", true);
+  }
+};
+var isDrawing = (f) => /\.excalidraw(?:\.md)?$/i.test(f.name);
+var fileType = (f) => isDrawing(f) ? "excalidraw" : f.extension.toLowerCase();
+var visibleName = (f, suffix) => suffix ? f.name.replace(/(\.excalidraw)\.md$/i, "$1") : /\.excalidraw\.md$/i.test(f.name) ? f.basename.replace(/\.excalidraw$/i, "") : f.basename;
+async function launch77(app, file, relative) {
+  if (file.path !== relative || app.vault.getAbstractFileByPath(relative) !== file) {
+    new Notice(tr77("\u6587\u4EF6\u5DF2\u66F4\u6539\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9", "The file changed. Select it again."));
+    return false;
+  }
+  try {
+    const absolute = app.vault.adapter.getFullPath(relative);
+    const error = await require("electron").shell.openPath(absolute);
+    if (error) throw Error(error);
+    return true;
+  } catch {
+    new Notice(tr77("\u65E0\u6CD5\u6253\u5F00\u300C", "Could not open \u201C") + file.name + tr77("\u300D\uFF0C\u8BF7\u68C0\u67E5\u7CFB\u7EDF\u9ED8\u8BA4\u5E94\u7528\u548C\u6587\u4EF6\u6743\u9650\u3002", "\u201D. Check the default app and file permissions."));
+    return false;
+  }
+}
+async function applicationInfo77(path) {
+  if (Platform.isMacOS) {
+    return new Promise((resolve) => require("child_process").execFile("/usr/bin/osascript", ["-l", "JavaScript", "-e", "ObjC.import('AppKit');\nfunction run(argv){\n const ws=$.NSWorkspace.sharedWorkspace;\n const url=ws.URLForApplicationToOpenURL($.NSURL.fileURLWithPath(argv[0]));\n if(!url.path)return '{}';\n const info={name:ObjC.unwrap($.NSFileManager.defaultManager.displayNameAtPath(url.path)).replace(/\\.app$/i,'')};\n try{\n  const icon=ws.iconForFile(url.path);\n  const thumb=$.NSImage.alloc.initWithSize($.NSMakeSize(64,64)); thumb.lockFocus; icon.drawInRect($.NSMakeRect(0,0,64,64)); thumb.unlockFocus;\n  const png=$.NSBitmapImageRep.imageRepWithData(thumb.TIFFRepresentation).representationUsingTypeProperties(4,$.NSDictionary.dictionary);\n  info.png=ObjC.unwrap(png.base64EncodedStringWithOptions(0));\n }catch(e){}\n return JSON.stringify(info);\n}\n", path], { timeout: 2600, maxBuffer: 512 * 1024 }, (err, out) => {
+      try {
+        resolve(err ? {} : JSON.parse(out));
+      } catch {
+        resolve({});
+      }
+    }));
+  }
+  let info = {};
+  const sysRoot = process.env?.SystemRoot || process.env?.SYSTEMROOT;
+  if (process.platform === "win32" && sysRoot) {
+    const nodePath = require("path");
+    const ps = nodePath.join(sysRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+    info = await new Promise((resolve) => require("child_process").execFile(ps, ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", `$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+$ext = [Environment]::GetEnvironmentVariable('FM77_FILE_EXT')
+if ($ext -notmatch '^\\.[^\\\\/\\x00-\\x1f]+$') { exit 1 }
+$choice = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts\\$ext\\UserChoice")
+if ($choice) { $id = $choice.GetValue('ProgId') }
+$root = [Microsoft.Win32.Registry]::ClassesRoot
+if (!$id) {
+  $type = $root.OpenSubKey($ext)
+  if (!$type) { exit 1 }
+  $id = $type.GetValue('')
+}
+if (!$id) { exit 1 }
+$appKey = $root.OpenSubKey("$id\\Application")
+if ($appKey) { $aumid = $appKey.GetValue("AppUserModelID") }
+if ($aumid -and $id -like "AppX*") {
+  # Packaged apps can register DelegateExecute without an executable command.
+  $result = @{}
+  $label = $appKey.GetValue("ApplicationName")
+  if ($label -and !$label.StartsWith("@")) { $result.name = $label }
+} else {
+  $open = $root.OpenSubKey("$id\\shell\\open\\command")
+  if (!$open) { exit 1 }
+  $command = $open.GetValue('')
+  if ($command -notmatch '^\\s*"?([a-zA-Z]:\\\\[^"]+?\\.exe)(?:"|\\s|$)') { exit 1 }
+  $exe = $Matches[1]
+  if (![IO.File]::Exists($exe)) { exit 1 }
+  $label = [Diagnostics.FileVersionInfo]::GetVersionInfo($exe).ProductName
+  if (!$label) { $label = [IO.Path]::GetFileNameWithoutExtension($exe) }
+  $result = @{name=$label;exe=$exe}
+}
+# Ask the local shell for a large executable icon, without starting the associated app.
+try {
+  Add-Type -AssemblyName System.Runtime.WindowsRuntime
+  $storage = [Windows.Storage.StorageFile,Windows.Storage,ContentType=WindowsRuntime]
+  $thumbType = [Windows.Storage.FileProperties.StorageItemThumbnail,Windows.Storage,ContentType=WindowsRuntime]
+  $mode = [Windows.Storage.FileProperties.ThumbnailMode,Windows.Storage,ContentType=WindowsRuntime]::SingleItem
+  $asTask = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
+    $_.Name -eq 'AsTask' -and $_.IsGenericMethod -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation\`1'
+  } | Select-Object -First 1
+  function Read-IconTask($op, $type) {
+    $task=$asTask.MakeGenericMethod($type).Invoke($null,@($op))
+    if (!$task.Wait(650)) { throw 'timeout' }
+    return $task.GetAwaiter().GetResult()
+  }
+  if ($result.exe) {
+    $file=Read-IconTask ($storage::GetFileFromPathAsync($exe)) $storage
+    $thumb=Read-IconTask ($file.GetThumbnailAsync($mode,128)) $thumbType
+  } else {
+    $display=[Windows.ApplicationModel.AppInfo,Windows.ApplicationModel,ContentType=WindowsRuntime]::GetFromAppUserModelId($aumid).DisplayInfo
+    if ($display.DisplayName) { $result.name=$display.DisplayName }
+    $logo=$display.GetLogo([Windows.Foundation.Size]::new(128,128))
+    $streamType=[Windows.Storage.Streams.IRandomAccessStreamWithContentType,Windows.Storage.Streams,ContentType=WindowsRuntime]
+    $thumb=Read-IconTask ($logo.OpenReadAsync()) $streamType
+  }
+  if ($thumb -and $thumb.Size -gt 0 -and $thumb.Size -le 524288) {
+    $stream=[System.IO.WindowsRuntimeStreamExtensions]::AsStreamForRead($thumb)
+    Add-Type -AssemblyName System.Drawing
+    $bitmap=[System.Drawing.Image]::FromStream($stream)
+    if ($bitmap.Width -ge 16 -and $bitmap.Height -ge 16 -and $bitmap.Width -le 512 -and $bitmap.Height -le 512) {
+      # Some legacy shell thumbnails contain a tiny icon inside a large frame.
+      # Ignore the outside edge and sample the band around the center.
+      if ($result.exe -and $bitmap.Width -ge 96) {
+        $filled = $false
+        for ($i=2; $i -le 14 -and !$filled; $i++) {
+          foreach ($j in 3,4,12,13) {
+            if ($bitmap.GetPixel([int]($i*$bitmap.Width/16),[int]($j*$bitmap.Height/16)).A -gt 32 -or
+                $bitmap.GetPixel([int]($j*$bitmap.Width/16),[int]($i*$bitmap.Height/16)).A -gt 32) { $filled=$true; break }
+          }
+        }
+        if (!$filled) { throw "Use the native shell icon" }
+      }
+      $buf=[System.IO.MemoryStream]::new()
+      $bitmap.Save($buf,[System.Drawing.Imaging.ImageFormat]::Png)
+      if ($buf.Length -le 262144) { $result.png=[Convert]::ToBase64String($buf.ToArray()) }
+    }
+  }
+} catch {} finally {
+  foreach ($resource in @($buf,$bitmap,$stream,$thumb)) {
+    if ($resource -is [IDisposable]) { $resource.Dispose() }
+  }
+}
+$result | ConvertTo-Json -Compress
+`], {
+      env: { ...process.env, FM77_FILE_EXT: nodePath.extname(path) },
+      windowsHide: true,
+      timeout: 3e3,
+      maxBuffer: 524288
+    }, (err, out) => {
+      try {
+        resolve(err ? {} : JSON.parse(out));
+      } catch {
+        resolve({});
+      }
+    }));
+  }
+  try {
+    if (process.platform === "win32" && info.png && !info.exe) {
+      // Store logos may reserve most of a square tile for transparent padding.
+      const logo = require("electron").nativeImage.createFromBuffer(Buffer.from(info.png, "base64"));
+      const { width, height } = logo.getSize();
+      if (width === height && width > 32 && width <= 512) {
+        const bgra = logo.toBitmap();
+        let inset = Math.floor(width / 2);
+        for (let y = 0; y < height && inset; y++) {
+          for (let x = 0; x < width; x++) {
+            if (bgra[(y * width + x) * 4 + 3] > 8)
+              inset = Math.min(inset, x, y, width - 1 - x, height - 1 - y);
+          }
+        }
+        if (inset > width / 6 && width - 2 * inset >= 16) {
+          const pad = inset - Math.ceil((width - 2 * inset) / 16);
+          const side = width - 2 * pad;
+          info.png = logo.crop({ x: pad, y: pad, width: side, height: side }).toPNG().toString("base64");
+        }
+      }
+    }
+    if (info.png || (process.platform === "win32" && !info.name)) return info;
+    const image = await require("electron").remote?.app?.getFileIcon(info.exe || path, { size: "large" });
+    if (image) info.png = image.toPNG().toString("base64");
+  } catch {
+  }
+  return info;
+}
+function confirmExternal77(owner, file) {
+  const app = owner.app, relative = file.path;
+  const modal = new Modal(app);
+  modal.modalEl.addClass("fm77-open");
+  const box = modal.contentEl;
+  const icon = box.createDiv("fm77-appicon");
+  // Keep the icon slot at its final size while the system resolves the handler.
+  const current = () => box.isConnected && file.path === relative && !owner.nativeDisposed77;
+  const fallback = () => {
+    if (!current()) return;
+    icon.addClass("fm77-app-fallback");
+    setIcon(icon, "layout-grid");
+  };
+  const title = box.createEl("h2", { text: tr77("\u7528\u7CFB\u7EDF\u9ED8\u8BA4\u5E94\u7528\u6253\u5F00\uFF1F", "Open with the default app?") });
+  box.createDiv({ cls: "fm77-doc", text: file.name, attr: { title: relative } });
+  box.createDiv({ cls: "fm77-hint", text: tr77("\u6587\u4EF6\u5C06\u5728 Obsidian \u5916\u6253\u5F00\u3002\u8BF7\u786E\u8BA4\u4F60\u4FE1\u4EFB\u6587\u4EF6\u6765\u6E90\u3002", "This file will open outside Obsidian. Only open files you trust.") });
+  const buttons = box.createDiv("fm77-open-actions");
+  const cancel = buttons.createEl("button", { text: tr77("\u53D6\u6D88", "Cancel") });
+  const open = buttons.createEl("button", { text: tr77("\u6253\u5F00", "Open"), cls: "mod-cta" });
+  cancel.onclick = () => modal.close();
+  open.onclick = async () => {
+    if (open.disabled) return;
+    open.disabled = true;
+    if (await launch77(app, file, relative)) modal.close();
+    else open.disabled = false;
+  };
+  modal.open();
+  cancel.focus();
+  owner.application77(file, true).then(({ name, png }) => {
+    if (!current()) return;
+    if (name) title.setText(tr77("\u7528 ", "Open with ") + name + tr77(" \u6253\u5F00\uFF1F", "?"));
+    if (!name || !png) return fallback();
+    const img = icon.ownerDocument.createElement("img");
+    img.alt = "";
+    img.onerror = fallback;
+    img.onload = () => {
+      if (!current()) return;
+      const scale = icon.ownerDocument.defaultView?.devicePixelRatio || 1;
+      const pixels = Math.min(img.naturalWidth, img.naturalHeight);
+      const size = Platform.isWin ? Math.min(64, Math.max(48, Math.floor(pixels / scale))) : Math.min(64, Math.floor(pixels / scale));
+      if (size < 16) return fallback();
+      if (size < 48) icon.addClass("fm77-app-small");
+      img.style.width = img.style.height = size+"px";
+      if (Platform.isWin && pixels <= 48 && scale >= 2) img.style.imageRendering = "pixelated";
+      icon.replaceChildren(img);
+    };
+    img.src = "data:image/png;base64," + png;
+  }).catch(fallback);
+}
+var iconKey = (f) => dir(f) ? "folder" : "ext:" + fileType(f);
+var iconLabel = (f) => dir(f) ? tr77("\u5168\u90E8\u4E8C\u7EA7\u53CA\u4EE5\u4E0B\u6587\u4EF6\u5939", "All nested folders") : f.extension ? tr77("\u6240\u6709 .", "All .") + fileType(f) + tr77(" \u6587\u4EF6", " files") : tr77("\u5168\u90E8\u65E0\u540E\u7F00\u6587\u4EF6", "All files without an extension");
+var defaults = { transferNotice77: true, tabIcons77: true, locale77: "zh", external77: true, vrp77: true, typeIcons: {}, textEnabled: true, autoSave77: true, wrap77: true, textExt: "txt json jsonl xml xsd yaml yml log conf cfg ini vrp", mode: "custom", customMap: {}, single: true, showFiles: true, colors: {}, order: [], width: 40, height: 34, icons: true, suffix: true, typed: true, filesFirst: true, marks: true, lines: true, code: true, follow: false, macMin: true, winMin: false };
+var cmp = new Intl.Collator("zh-CN", { numeric: true, sensitivity: "base" }).compare;
+var dir = (f) => f instanceof TFolder;
+function compare(s, a, b) {
+  const grouping = Number(dir(a)) - Number(dir(b));
+  if (grouping) return s.filesFirst ? grouping : -grouping;
+  if (!dir(a) && s.typed) {
+    const n = cmp(fileType(a), fileType(b));
+    if (n) return n;
+  }
+  return cmp(a.name, b.name) || cmp(a.path, b.path);
+}
+function action(host, icon, label, fn) {
+  const el = host.createDiv({ cls: "clickable-icon", attr: { "aria-label": label, role: "button", tabindex: "0" } });
+  setIcon(el, icon);
+  el.onclick = fn;
+  el.onkeydown = (e) => {
+    if (["Enter", " "].includes(e.key)) {
+      e.preventDefault();
+      el.click();
+    }
+  };
+  return el;
+}
+var Manager = class extends Plugin {
+  async onload() {
+    const stored = await this.loadData();
+    this.s = { ...defaults, ...stored, typeIcons: { ...stored?.typeIcons } };
+    english77 = this.s.locale77 === "en";
+    if (typeof this.s.textExt !== "string") this.s.textExt = defaults.textExt;
+    if (this.s.mode !== "books" && this.s.mode !== "custom") this.s.mode = defaults.mode;
+    for (const [key, lo, hi] of [["width", 22, 65], ["height", 26, 46]]) {
+      const value = this.s[key];
+      this.s[key] = Number.isFinite(value) ? Math.min(hi, Math.max(lo, value)) : defaults[key];
+    }
+    this.nativeCache77 = /* @__PURE__ */ new Map();
+    this.nativeQueue77 = [];
+    this.nativeCount77 = 0;
+    this.register(() => {
+      this.nativeDisposed77 = true;
+      for (const job of this.nativeQueue77.splice(0)) job.resolve({});
+      this.nativeCache77.clear();
+    });
+    if (stored?.textExt === defaults.textExt.replace(" vrp", "") && stored.vrp77 === void 0) this.s.textExt = defaults.textExt;
+    try {
+      this.syntax77 = highlight77(await grammar77());
+    } catch (e) {
+      console.error(e);
+      new Notice(tr77("VRP \u9AD8\u4EAE\u52A0\u8F7D\u5931\u8D25\uFF0C\u4ECD\u53EF\u7F16\u8F91\u6587\u672C", "VRP highlighting failed to load. You can still edit text."));
+    }
+    const { vault } = this.app;
+    this.s.colors = { ...this.s.colors };
+    this.s.customMap = { ...this.s.customMap };
+    delete this.s.books;
+    this.svgCache = /* @__PURE__ */ new Map();
+    this.iconDir = (this.manifest.dir || vault.configDir + "/plugins/" + this.manifest.id) + "/icons";
+    let refresh;
+    this.registerEvent(vault.on("raw", (path) => {
+      if (typeof path !== "string" || !path.startsWith(this.iconDir + "/")) return;
+      this.svgCache.delete(path.slice(this.iconDir.length + 1));
+      clearTimeout(refresh);
+      refresh = setTimeout(() => {
+        this.refreshTabs77?.(); for (const l of this.app.workspace.getLeavesOfType(ID)) l.view.render77?.();
+      }, 300);
+    }));
+    this.register(() => clearTimeout(refresh));
+    this.s.order = Array.isArray(this.s.order) ? [...new Set(this.s.order)] : [];
+    delete this.s.inheritIcons;
+    delete this.s.rootFiles;
+    this.s.sort77 = { ...stored?.sort77 };
+    this.s.manual77 = { ...stored?.manual77 };
+    const migrate77 = (from,to) => {
+      let dirty=false;
+      const old="/"+from, next=to?"/"+to:"";
+      const i=old.lastIndexOf("/"),parent=old.slice(0,i),names=this.s.manual77[parent];
+      if(Array.isArray(names)&&names.includes(old.slice(i+1))){
+        const same=next && next.slice(0,next.lastIndexOf("/"))===parent;
+        this.s.manual77[parent]=names.flatMap(n=>n!==old.slice(i+1)?[n]:same?[next.slice(i+1)]:[]);
+        dirty=true;
+      }
+      for(const map of [this.s.sort77,this.s.manual77])for(const k of Object.keys(map)){
+        if(k!==old&&!k.startsWith(old+"/"))continue;
+        if(next && next!==old)map[next+k.slice(old.length)]=map[k];
+        if(next!==old)delete map[k];
+        dirty=true;
+      }
+      if(dirty)this.saveData(this.s);
+    };
+    const transfer = (from, to) => {
+      const key = "/" + from;
+      const idx = this.s.order.indexOf(from);
+      if (idx >= 0) this.s.order.splice(idx, 1, ...to && !to.includes("/") ? [to] : []);
+      const mapped = Object.hasOwn(this.s.customMap, key);
+      if (mapped) {
+        if (to) this.s.customMap["/" + to] = this.s.customMap[key];
+        delete this.s.customMap[key];
+      }
+      if (!Object.hasOwn(this.s.colors, key)) {
+        if (idx >= 0 || mapped) this.saveData(this.s);
+        return;
+      }
+      if (to) this.s.colors["/" + to] = this.s.colors[key];
+      delete this.s.colors[key];
+      this.saveData(this.s);
+    };
+    this.registerEvent(vault.on("rename", (f, old) => {
+      migrate77(old,f.path);
+      if (dir(f)) transfer(old, f.path);
+    }));
+    this.registerEvent(vault.on("delete", (f) => {
+      if (this.clip77?.files.includes(f)) {
+        this.clip77=null;
+        this.markCuts77();
+      }
+      migrate77(f.path);
+      if (dir(f)) transfer(f.path);
+    }));
+    await this.readIcons();
+    this.labels77 = [];
+    this.command77("refresh-icons", "\u91CD\u65B0\u8BFB\u53D6\u56FE\u6807\u5E93", "Reload icon library", { callback: async () => {
+      this.nativeCache77.clear();
+      await this.readIcons();
+      new Notice(this.iconStatus);
+    } });
+    this.registerView(TEXT_ID, (leaf) => new Plain77(leaf, this));
+    if (this.s.textEnabled) for (const ext of parseExtensions(this.s.textExt).extensions) {
+      try {
+        this.registerExtensions([ext], TEXT_ID);
+      } catch (e) {
+        console.warn(tr77("77 \u5DF2\u8DF3\u8FC7\u5DF2\u5173\u8054\u540E\u7F00", "77 skipped a registered extension"), ext, e);
+      }
+    }
+    this.registerView(ID, (leaf) => new Explorer(leaf, this));
+    this.addRibbonIcon("folders", NAME, () => this.openView());
+    this.addSettingTab(new Preferences(this.app, this));
+    this.command77("open", "\u6253\u5F00\u6587\u4EF6\u7BA1\u7406\u5668", "Open file manager", { callback: () => this.openView() });
+    this.command77("locate", "\u5B9A\u4F4D\u5F53\u524D\u6587\u4EF6", "Reveal current file", { callback: async () => {
+      const f = this.app.workspace.getActiveFile();
+      const view = await this.openView();
+      if (f) view.locate(f);
+    } });
+    this.command77("preferences", "\u6253\u5F00\u8BBE\u7F6E", "Open settings", { callback: () => this.preferences() });
+    this.command77("close-vault-window", "\u771F\u6B63\u5173\u95ED\u5F53\u524D\u5E93\u7A97\u53E3", "Close vault window without minimizing", { callback: () => {
+      const old = this.app.plugins.getPlugin("local-red-minimize");
+      if (Platform.isMacOS && old) return this.app.commands.executeCommandById("local-red-minimize:close-vault-window");
+      if (this.closeNow) this.closeNow();
+      else new Notice(tr77("\u7A97\u53E3\u63A5\u53E3\u4E0D\u53EF\u7528\uFF0C\u8BF7\u6B63\u5E38\u9000\u51FA\u5E94\u7528", "Window controls are unavailable. Quit the app normally."));
+    } });
+    this.command77("search", "\u641C\u7D22\u5F53\u524D\u76EE\u5F55", "Search current folder", { callback: async () => {
+      (await this.openView()).searchBox(true);
+    } });
+    this.command77("flatten", "\u5207\u6362\u9012\u5F52\u6587\u4EF6\u5217\u8868", "Toggle recursive file list", { callback: async () => {
+      const v = await this.openView();
+      v.flat = !v.flat;
+      v.searchBox(false);
+    } });
+    this.initWidth77();
+    this.setupWindow();
+    this.setupTabs77();
+    this.app.workspace.onLayoutReady(async () => {
+      this.warmIcons77();
+      if (!stored && this.app.plugins.getPlugin(ID)) {
+        await this.openView();
+        await this.saveData(this.s);
+      }
+    });
+  }
+  command77(id, zh, en, options) {
+    const command = { ...options, id, name: tr77(zh, en) };
+    const initial = command.name;
+    const registered = this.addCommand(command);
+    const target = registered && typeof registered === "object" ? registered : command;
+    const prefix = target.name?.endsWith(initial) ? target.name.slice(0, -initial.length) : "";
+    this.labels77.push(() => {
+      target.name = prefix + tr77(zh, en);
+    });
+  }
+  async readIcons() {
+    this.svgCache.clear();
+    this.library = makeLibrary();
+    this.iconStatus = tr77("内置图标库已刷新", "Built-in icons refreshed");
+    this.refreshTabs77?.(); for (const l of this.app.workspace.getLeavesOfType(ID)) l.view.render77?.();
+  }
+  asText(f) {
+    const ext = f.extension.toLowerCase();
+    return this.s.textEnabled && !protectedExt.has(ext) && parseExtensions(this.s.textExt).extensions.includes(ext);
+  }
+  initWidth77() {
+    const base = this.app.vault.adapter.getBasePath?.() || this.app.appId;
+    this.widthKey77 = base && "77-file-manager:left-px:" + base;
+    try {
+      const px = Number(this.widthKey77 && localStorage.getItem(this.widthKey77));
+      if (Number.isFinite(px) && px >= 88 && px <= 2000) this.leftPx77 = px;
+    } catch {}
+  }
+  setWidth77(px, persist = true) {
+    if (!Number.isFinite(px)) return;
+    this.leftPx77 = Math.min(2000, Math.max(88, Math.round(px)));
+    for (const {view} of this.app.workspace.getLeavesOfType(ID))
+      view.contentEl?.style.setProperty("--fm77-w", this.leftPx77+"px");
+    if (persist && this.widthKey77) {
+      try { localStorage.setItem(this.widthKey77, String(this.leftPx77)); } catch {}
+    }
+  }
+  defaultWidth77() {
+    const pane = this.app.workspace.getLeavesOfType(ID).find(l=>l.view.contentEl?.clientWidth);
+    this.setWidth77((pane?.view.contentEl.clientWidth || 400) * 0.4);
+  }
+  get silentKey77() {
+    const base = this.app.vault.adapter.getBasePath?.() || this.app.appId;
+    return base ? "77-file-manager:no-external-confirm:" + base : null;
+  }
+  get silent77() {
+    try {
+      return !!this.silentKey77 && localStorage.getItem(this.silentKey77) === "1";
+    } catch {
+      return false;
+    }
+  }
+  setSilent77(enabled) {
+    try {
+      const key = this.silentKey77;
+      if (!key) throw Error();
+      if (enabled) localStorage.setItem(key, "1");
+      else localStorage.removeItem(key);
+    } catch {
+      new Notice(tr77("\u65E0\u6CD5\u4FDD\u5B58\u672C\u673A\u7684\u5916\u90E8\u6253\u5F00\u504F\u597D", "Could not save the preference on this device."));
+    }
+  }
+  externalOpen77(f) {
+    if (typeof this.app.vault.adapter.getFullPath !== "function" || !this.s.external77 && !this.silent77)
+      return this.app.openWithDefaultApp(f.path);
+    if (!this.silent77) return confirmExternal77(this, f);
+    return launch77(this.app, f, f.path);
+  }
+  async openEntry(f, newTab = false) {
+    const w = this.app.workspace;
+    if (!this.asText(f)) {
+      const registry = this.app.viewRegistry;
+      const ext = f.extension || "";
+      let external = false;
+      try {
+        if (typeof registry?.getTypeByExtension === "function") {
+          external = !registry.getTypeByExtension(ext) && !registry.getTypeByExtension(ext.toLowerCase());
+        } else if (typeof registry?.isExtensionRegistered === "function") {
+          external = !registry.isExtensionRegistered(ext) && !registry.isExtensionRegistered(ext.toLowerCase());
+        }
+      } catch {
+      }
+      if (external) return this.externalOpen77(f);
+      return w.getLeaf(newTab ? "tab" : false).openFile(f);
+    }
+    const existing = w.getLeavesOfType(TEXT_ID).find((l) => l.getViewState().state?.file === f.path);
+    if (existing) return w.revealLeaf(existing);
+    const leaf = w.getLeaf(newTab ? "tab" : false);
+    await leaf.setViewState({ type: TEXT_ID, state: { file: f.path }, active: true });
+    await w.revealLeaf(leaf);
+    leaf.view.area77?.focus();
+  }
+  preferences() {
+    this.app.setting.open();
+    this.app.setting.openTabById(ID);
+  }
+  async openView() {
+    const w = this.app.workspace;
+    let leaf = w.getLeavesOfType(ID)[0];
+    if (!leaf) {
+      leaf = w.getLeftLeaf(false);
+      await leaf.setViewState({ type: ID, active: true });
+    }
+    await w.revealLeaf(leaf);
+    return leaf.view;
+  }
+  changed() {
+    if (english77 !== (this.s.locale77 === "en")) {
+      english77 = this.s.locale77 === "en";
+      for (const update of this.labels77) update();
+      for (const { view } of this.app.workspace.getLeavesOfType(TEXT_ID)) {
+        view.area77?.contentDOM.setAttribute("aria-label", tr77("纯文本编辑器", "Plain text editor"));
+        view.updateWarning77?.();
+      }
+      this.readIcons();
+      for (const { view } of this.app.workspace.getLeavesOfType(ID)) {
+        view.settings77?.setAttribute("aria-label", tr77("77 File Manager \u8BBE\u7F6E", "77 File Manager settings"));
+        view.search?.setAttribute("aria-label", tr77("\u641C\u7D22\u5F53\u524D\u76EE\u5F55\u548C\u5B50\u76EE\u5F55", "Search this folder and subfolders"));
+        if (view.input) view.input.placeholder = tr77("\u641C\u7D22\u6587\u4EF6\u540D\u6216\u8DEF\u5F84\u2026", "Search by name or path\u2026");
+      }
+    }
+    this.refreshTabs77?.(); for (const l of this.app.workspace.getLeavesOfType(ID)) l.view.render77?.();
+    return this.saveData(this.s);
+  }
+  setupTabs77() {
+    const {workspace, vault} = this.app;
+    const tabs = new Map();
+    let frame = 0, disposed = false, revision = 0;
+    const remove = (leaf, item) => {
+      item.el.remove();
+      item.inner.classList.remove("fm77-has-tab-icon");
+      tabs.delete(leaf);
+    };
+    const sync = () => {
+      frame = 0;
+      if (disposed) return;
+      const seen = new Set();
+      if (this.s.tabIcons77 && this.s.icons) workspace.iterateAllLeaves(leaf => {
+        const header = leaf.tabHeaderEl;
+        if (!header || header.closest(".workspace-sidedock")) return;
+        const title = header.querySelector(".workspace-tab-header-inner-title");
+        const inner = title?.parentElement;
+        if (!inner) return;
+        const view = leaf.view;
+        const file = view?.file || (leaf.isDeferred && vault.getAbstractFileByPath(leaf.getViewState()?.state?.file || "/"));
+        if (!file || dir(file) || typeof file.extension !== "string" || file.deleted) return;
+        seen.add(leaf);
+        const old = tabs.get(leaf);
+        if (old && old.inner === inner && old.el.parentElement === inner && old.path === file.path && old.revision === revision) return;
+        if (old) remove(leaf, old);
+        // Separate node keeps the host's original icon intact, even when a leaf is reused.
+        const el = inner.ownerDocument.createElement("span");
+        el.className = "fm77-icon fm77-tab-icon";
+        el.setAttribute("aria-hidden","true");
+        this.paintIcon77(el, file, false);
+        inner.insertBefore(el,title);
+        inner.classList.add("fm77-has-tab-icon");
+        tabs.set(leaf,{inner,el,path:file.path,revision});
+      });
+      for (const [leaf,item] of tabs) if (!seen.has(leaf)) remove(leaf,item);
+    };
+    const queue = () => {
+      if (!disposed && !frame) frame = window.requestAnimationFrame(sync);
+    };
+    this.refreshTabs77 = () => { revision++; queue(); };
+    for (const event of ["file-open","layout-change","active-leaf-change","window-open","window-close"])
+      this.registerEvent(workspace.on(event,queue));
+    for (const event of ["rename","delete"]) this.registerEvent(vault.on(event,queue));
+    workspace.onLayoutReady(queue);
+    this.register(() => {
+      disposed=true;
+      window.cancelAnimationFrame(frame);
+      for (const [leaf,item] of tabs) remove(leaf,item);
+    });
+  }
+  warmIcons77() {
+    if (this.nativeDisposed77 || !this.s.icons) return;
+    const wanted = new Set();
+    for (const [key, value] of Object.entries(this.s.typeIcons)) {
+      if (value === NATIVE77 && key.startsWith("ext:") && wanted.size < 8) wanted.add(key);
+      else if (value && value !== NATIVE77) void this.svgFor(value);
+    }
+    if (!wanted.size) return;
+    // Query at most one real file per selected application type, never open it.
+    for (const f of this.app.vault.getFiles()) {
+      if (wanted.delete(iconKey(f))) void this.application77(f);
+      if (!wanted.size) break;
+    }
+  }
+  paintIcon77(el, f, solid) {
+    const choice = this.s.typeIcons[iconKey(f)];
+    if (choice === NATIVE77 && !dir(f)) {
+      const hit = this.nativeCache77.get(this.appKey77(f));
+      if (hit?.url) {
+        el.style.backgroundImage = hit.url;
+        if (hit.done && hit.until <= Date.now()) void this.application77(f);
+        return;
+      }
+      // Leave the fixed-width slot empty until the OS answers. Never paint a provisional icon.
+      this.nativeIcon77(f).then(url => {
+        if (url) el.style.backgroundImage = url;
+        else this.defaultIcon77(el, f, solid);
+      });
+      return;
+    }
+    if (choice && choice !== NATIVE77) {
+      const cached = this.svgCache.get(choice);
+      if (cached) el.style.backgroundImage = cached;
+      else this.svgFor(choice).then(url => {
+        if (url) el.style.backgroundImage = url;
+        else this.defaultIcon77(el, f, solid);
+      });
+      return;
+    }
+    this.defaultIcon77(el, f, solid);
+  }
+  defaultIcon77(el, f, solid) {
+    if (!dir(f) && isDrawing(f)) {
+      this.svgFor(recommended.excalidraw).then(url => {
+        if (url) el.style.backgroundImage = url;
+        else setIcon(el, "pencil");
+      });
+      return;
+    }
+    if (dir(f) && solid) {
+      setIcon(el, "lucide-folder");
+      el.addClass("fm77-solid");
+      return;
+    }
+    const item = this.library.resolve(f);
+    if (item.bg) el.style.backgroundImage = item.bg;
+    else {
+      setIcon(el, item.icon);
+      if (!el.firstChild) setIcon(el, dir(f) ? "lucide-folder" : "file");
+      if (item.color) el.style.color = item.color;
+    }
+  }
+  setupWindow() {
+    if (!Platform.isMacOS && !Platform.isWin) return;
+    const remote = require("electron").remote;
+    if (!remote?.getCurrentWindow || !remote?.app) return;
+    const win = remote.getCurrentWindow();
+    const app = remote.app;
+    let quitting = false;
+    let allowCloseUntil = 0;
+    let pendingUntil = 0;
+    let resetQuit = null;
+    let disposed = false;
+    const onQuit = () => {
+      quitting = true;
+      pendingUntil = 0;
+      clearTimeout(resetQuit);
+      resetQuit = setTimeout(() => {
+        quitting = false;
+      }, 15e3);
+    };
+    const onClose = (event) => {
+      pendingUntil = 0;
+      if (Platform.isMacOS ? !this.s.macMin || this.app.plugins.getPlugin("local-red-minimize") : !this.s.winMin) return;
+      if (disposed || quitting || Date.now() < allowCloseUntil || typeof event?.preventDefault !== "function") return;
+      event.preventDefault();
+      pendingUntil = Date.now() + 1e3;
+      win.minimize();
+    };
+    const onBeforeUnload = (event) => {
+      if (disposed || quitting || !pendingUntil || Date.now() > pendingUntil) return;
+      pendingUntil = 0;
+      event.preventDefault();
+      event.returnValue = true;
+      event.stopImmediatePropagation();
+    };
+    const cleanup = () => {
+      if (disposed) return;
+      disposed = true;
+      clearTimeout(resetQuit);
+      window.removeEventListener("beforeunload", onBeforeUnload, true);
+      window.removeEventListener("unload", cleanup);
+      app.removeListener("before-quit", onQuit);
+      if (!win.isDestroyed()) win.removeListener("close", onClose);
+    };
+    this.register(cleanup);
+    window.addEventListener("unload", cleanup);
+    app.on("before-quit", onQuit);
+    win.on("close", onClose);
+    window.addEventListener("beforeunload", onBeforeUnload, true);
+    this.closeNow = () => {
+      pendingUntil = 0;
+      allowCloseUntil = Date.now() + 1500;
+      win.close();
+    };
+  }
+  async openCode(entry) {
+    try {
+      const path = this.app.vault.adapter.getFullPath(entry.path);
+      const { execFile } = require("child_process");
+      const run = (exe, args) => new Promise((resolve, reject) => execFile(exe, args, (err) => err ? reject(err) : resolve()));
+      if (process.platform === "darwin") return await run("/usr/bin/open", ["-a", "Visual Studio Code", path]);
+      const url = require("url").pathToFileURL(path);
+      if (url.host) throw Error("UNC");
+      const target = url.pathname.replace(/[&+']/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase());
+      await require("electron").shell.openExternal("vscode://file" + target + (dir(entry) && !target.endsWith("/") ? "/" : ""));
+    } catch (e) {
+      new Notice(tr77("\u65E0\u6CD5\u6253\u5F00 VS Code\uFF0C\u8BF7\u68C0\u67E5\u5B89\u88C5\u548C\u672C\u5730\u8DEF\u5F84\u3002", "Could not open VS Code. Check the installation and local path."));
+    }
+  }
+  codeItem(menu, f) {
+    menu.addItem((i) => i.setTitle(tr77("\u7528 VS Code \u6253\u5F00", "Open in VS Code")).setIcon("code-xml").onClick(() => this.openCode(f)));
+  }
+  async svgFor(path) {
+    if (typeof path !== "string" || !path || !/\.svg$/i.test(path) || path.split("/").some((k) => !k || k.startsWith(".") || k.includes("\\"))) return "";
+    if (this.svgCache.has(path)) return this.svgCache.get(path);
+    const adapter = this.app.vault.adapter;
+    let raw;
+    try {
+      const file = this.iconDir + "/" + path;
+      if (await adapter.exists(file) && (!adapter.stat || (await adapter.stat(file))?.size <= 2 * 1024 * 1024)) raw = await adapter.read(file);
+    } catch {
+    }
+    raw = raw || stock[path];
+    if (!raw || !/<svg\b/i.test(raw) || /<!DOCTYPE[^>]*\[/i.test(raw)) return "";
+    const img = 'url("data:image/svg+xml,' + encodeURIComponent(raw.replace(/currentColor/g, "#8292a6")) + '")';
+    if (this.svgCache.size > 240) this.svgCache.clear();
+    this.svgCache.set(path, img);
+    return img;
+  }
+  preferred(f) {
+    return this.s.customMap["/" + f.path] || suggest77(f.name);
+  }
+  async decorate(el, path) {
+    const url = await this.svgFor(path);
+    if (url) {
+      el.empty();
+      el.style.backgroundImage = url;
+    } else setIcon(el, "lucide-folder");
+  }
+  appKey77(f) {
+    return Platform.isWin ? "ext:" + f.extension.toLowerCase() : iconKey(f);
+  }
+  async application77(f, dialog = false) {
+    const cache = this.nativeCache77;
+    if (this.nativeDisposed77) return {};
+    let absolute;
+    try { absolute = this.app.vault.adapter.getFullPath(f.path); } catch { return {}; }
+    // macOS can override the default app per file. Reuse a list lookup only for that file.
+    let key = this.appKey77(f);
+    if (dialog && !Platform.isWin && cache.get(key)?.absolute !== absolute) key = "file:" + absolute;
+    const hit = cache.get(key), now = Date.now();
+    if (hit && (!hit.done || (hit.until > now && (!dialog || hit.fresh > now)))) return hit.promise;
+    if (this.nativeQueue77.length >= 128) return {};
+    const record = { absolute, url: hit?.url };
+    record.promise = new Promise((resolve) => {
+      this.nativeQueue77.push({ absolute, record, resolve });
+    });
+    if (!hit && cache.size >= 128) {
+      for (const [k, r] of cache) if (r.done) {
+        cache.delete(k);
+        break;
+      }
+    }
+    cache.set(key, record);
+    this.pump77();
+    return record.promise;
+  }
+  async nativeIcon77(f) {
+    const { png } = await this.application77(f);
+    return png ? 'url("data:image/png;base64,' + png + '")' : "";
+  }
+  pump77() {
+    while (!this.nativeDisposed77 && this.nativeCount77 < 2 && this.nativeQueue77.length) {
+      const { absolute, record, resolve } = this.nativeQueue77.shift();
+      this.nativeCount77++;
+      applicationInfo77(absolute).catch(() => ({})).then((info) => {
+        record.url = info.png ? 'url("data:image/png;base64,' + info.png + '")' : "";
+        record.done = true;
+        record.fresh = Date.now() + 30000;
+        record.until = info.png ? Date.now() + 600000 : record.fresh;
+        resolve(info);
+      }).finally(() => {
+        this.nativeCount77--;
+        this.pump77();
+      });
+    }
+  }
+  async chooseSVG(f, group = false) {
+    const modal = new Modal(this.app), host = modal.contentEl;
+    modal.titleEl.setText(tr77("\u9009\u62E9\u56FE\u6807 \xB7 ", "Choose icon \xB7 ") + (group ? iconLabel(f) : f.name));
+    const input = host.createEl("input", { type: "search", placeholder: tr77("\u641C\u7D22 SVG \u540D\u79F0\u3001\u76EE\u5F55\u6216\u5173\u952E\u8BCD", "Search SVG names, folders or keywords"), cls: "fm77-find" });
+    modal.modalEl.addClass("fm77-icon-picker");
+    const info = host.createDiv("fm77-info");
+    const grid = host.createDiv("fm77-grid");
+    const controls = host.createDiv("fm77-controls");
+    const map = group ? this.s.typeIcons : this.s.customMap, key = group ? iconKey(f) : "/" + f.path;
+    let current = group ? map[key] : this.preferred(f), page = 0;
+    const save = async (path) => {
+      if (path) map[key] = path;
+      else delete map[key];
+      if (!group) this.s.mode = "custom";
+      this.s.icons = true;
+      await this.changed();
+      modal.close();
+    };
+    const actions = controls.createDiv("fm77-icon-actions");
+    const reset = actions.createEl("button", { text: tr77("\u4F7F\u7528\u63A8\u8350\u56FE\u6807", "Use suggested icon") });
+    reset.onclick = () => save(null);
+    if (group && !dir(f)) {
+      const native = actions.createEl("button", { text: tr77("\u4F7F\u7528\u5E94\u7528\u56FE\u6807", "Use app icon"), attr: {
+        "aria-pressed": String(current === NATIVE77),
+        title: tr77("\u4F7F\u7528\u672C\u673A\u9ED8\u8BA4\u5E94\u7528\u7684\u56FE\u6807", "Use the default app icon on this device")
+      } });
+      if (current === NATIVE77) native.addClass("mod-cta");
+      native.onclick = () => {
+        this.nativeCache77.delete(this.appKey77(f));
+        save(NATIVE77);
+      };
+    }
+    const nav = controls.createDiv("fm77-paging");
+    const arrow = (label, icon) => {
+      const b = nav.createEl("button", { attr: { title: label, "aria-label": label } });
+      setIcon(b, icon);
+      return b;
+    };
+    const prev = arrow(tr77("\u4E0A\u4E00\u9875", "Previous page"), "chevron-left");
+    const jump = nav.createEl("input", { type: "text", attr: { "aria-label": tr77("\u8DF3\u8F6C\u5230\u9875\u7801", "Go to page"), inputmode: "numeric", maxlength: "7" } });
+    const total = nav.createSpan();
+    const next = arrow(tr77("\u4E0B\u4E00\u9875", "Next page"), "chevron-right");
+    const go = nav.createEl("button", { text: tr77("\u8DF3\u8F6C", "Go") });
+    let pages = 1;
+    jump.onfocus = () => jump.select();
+    jump.onclick = () => jump.select();
+    info.setText(tr77("\u6B63\u5728\u8BFB\u53D6\u672C\u5730\u56FE\u6807\u2026", "Loading local icons\u2026"));
+    modal.open();
+    input.focus();
+    const paths = new Set(Object.keys(stock)), adapter = this.app.vault.adapter;
+    const todo = [this.iconDir];
+    while (todo.length && host.isConnected) {
+      const folder = todo.pop();
+      try {
+        const items = await adapter.list(folder);
+        for (const sub of items.folders) if (!sub.split("/").pop().startsWith(".")) todo.push(sub);
+        for (const file of items.files) if (/\.svg$/i.test(file)) paths.add(file.slice(this.iconDir.length + 1));
+      } catch {
+      }
+    }
+    if (!host.isConnected) return;
+    const rank = (k) => k === current ? -1 : k.startsWith("77-mdi/") ? 0 : k.startsWith("myicons/") ? 1 : 2;
+    const all = [...paths].sort((a, b) => rank(a) - rank(b) || cmp(a, b));
+    const draw = () => {
+      const term = input.value.trim().toLowerCase();
+      const results = all.filter((path) => (path + " " + (tags[path] || "")).toLowerCase().includes(term));
+      pages = Math.max(1, Math.ceil(results.length / 30));
+      page = Math.min(pages - 1, Math.max(0, page));
+      jump.value = String(page + 1);
+      total.setText("/ " + pages);
+      go.disabled = jump.disabled = pages === 1;
+      prev.disabled = !page;
+      next.disabled = page >= pages - 1;
+      info.setText(results.length + tr77(" \u4E2A\u56FE\u6807 \xB7 \u70B9\u51FB\u5E94\u7528", " icons \xB7 Click to apply"));
+      grid.empty();
+      grid.scrollTop = 0;
+      for (const path of results.slice(page * 30, page * 30 + 30)) {
+        const b = grid.createEl("button", { attr: { title: path, "aria-label": path, "aria-pressed": String(path === current) } });
+        this.decorate(b.createSpan("fm77-symbol"), path);
+        b.createSpan({ cls: "fm77-caption", text: path.split("/").pop().slice(0, -4) });
+        b.onclick = () => save(path);
+      }
+      if (!results.length) grid.createDiv({ text: tr77("\u6CA1\u6709\u5339\u914D\u7684\u56FE\u6807", "No matching icons"), cls: "fm77-info" });
+    };
+    input.oninput = () => {
+      page = 0;
+      draw();
+    };
+    const seek = () => {
+      const target = jump.value.trim();
+      if (/^[0-9]+$/.test(target)) page = Number(target) - 1;
+      draw();
+      jump.select();
+    };
+    go.onclick = seek;
+    jump.onkeydown = (e) => {
+      if (e.key === "Enter" && !e.isComposing) {
+        e.preventDefault();
+        e.stopPropagation();
+        seek();
+      }
+    };
+    prev.onclick = () => {
+      page--;
+      draw();
+    };
+    next.onclick = () => {
+      page++;
+      draw();
+    };
+    draw();
+  }
+  bookColor(folder) {
+    return this.s.colors["/" + folder.path] || autoColor(folder.name);
+  }
+  palette(host, current, choose) {
+    const strip = host.createDiv("fm77-palette");
+    const set = (color) => {
+      for (const b of strip.children) b.setAttribute("aria-pressed", String(b.dataset.color === color));
+      choose(color);
+    };
+    for (const color of ["", ...swatches]) {
+      const b = strip.createEl("button", { attr: { "aria-label": color || tr77("\u81EA\u52A8\u914D\u8272", "Automatic color"), type: "button" } });
+      b.dataset.color = color;
+      b.onclick = () => set(color);
+      if (color) b.style.setProperty("--chip", color);
+      else b.setText(tr77("\u81EA\u52A8", "Auto"));
+    }
+    set(current);
+  }
+  paint(f) {
+    const modal = new Modal(this.app);
+    modal.titleEl.setText(tr77("\u7B14\u8BB0\u672C\u989C\u8272 \xB7 ", "Notebook color \xB7 ") + f.name);
+    let selected;
+    this.palette(modal.contentEl, this.s.colors["/" + f.path] || "", (v) => selected = v);
+    const buttons = modal.contentEl.createDiv("modal-button-container");
+    buttons.createEl("button", { text: tr77("\u53D6\u6D88", "Cancel") }).onclick = () => modal.close();
+    buttons.createEl("button", { text: tr77("\u5E94\u7528", "Apply"), cls: "mod-cta" }).onclick = () => {
+      if (selected) this.s.colors["/" + f.path] = selected;
+      else delete this.s.colors["/" + f.path];
+      this.changed();
+      modal.close();
+    };
+    modal.open();
+  }
+  editName(f, kind) {
+    const { vault, fileManager, workspace } = this.app;
+    const modal = new Modal(this.app);
+    modal.titleEl.setText(kind === "rename" ? tr77("\u91CD\u547D\u540D", "Rename") : kind === "file" ? tr77("\u65B0\u5EFA\u6587\u4EF6", "New file") : tr77("\u65B0\u5EFA\u6587\u4EF6\u5939", "New folder"));
+    const input = modal.contentEl.createEl("input", { type: "text" });
+    input.style.width = "100%";
+    if (kind === "file") input.placeholder = tr77("\u6587\u4EF6\u540D\uFF0C\u53EF\u5E26\u540E\u7F00\uFF0C\u9ED8\u8BA4 .md", "Name with optional extension (default .md)");
+    input.value = kind === "rename" ? f.name : "";
+    let color = "";
+    if (kind === "folder" && f === vault.getRoot() && this.s.mode === "books") {
+      modal.contentEl.createEl("p", { text: tr77("\u7B14\u8BB0\u672C\u989C\u8272", "Notebook color") });
+      this.palette(modal.contentEl, "", (v) => color = v);
+    }
+    const button = modal.contentEl.createDiv({ cls: "modal-button-container" }).createEl("button", { text: tr77("\u786E\u5B9A", "OK"), cls: "mod-cta" });
+    button.onclick = async () => {
+      if (button.disabled) return;
+      let name = input.value.trim();
+      if (!name || name.startsWith(".") || /[\\/:*?"<>|\x00-\x1f]/.test(name) || name.endsWith(".") || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(name)) return new Notice(tr77("\u8BF7\u586B\u5199\u6709\u6548\u540D\u79F0", "Enter a valid name."));
+      if (kind === "file" && !name.includes(".")) name += ".md";
+      const dir2 = kind === "rename" ? f.parent : f;
+      const path = dir2.isRoot() ? name : dir2.path + "/" + name;
+      if (kind === "rename" && path === f.path) return modal.close();
+      if (vault.getAbstractFileByPath(path)) return new Notice(tr77("\u540D\u79F0\u5DF2\u5B58\u5728", "This name is already taken."));
+      button.disabled = true;
+      try {
+        if (kind === "rename") await fileManager.renameFile(f, path);
+        else if (kind === "file") {
+          const file = await vault.create(path, "");
+          if (file.extension.toLowerCase() === "md" || this.asText(file)) await this.openEntry(file, true);
+        } else {
+          await vault.createFolder(path);
+          if (color) {
+            this.s.colors["/" + path] = color;
+            await this.changed();
+          }
+        }
+        modal.close();
+      } catch (e) {
+        button.disabled = false;
+        new Notice(e.message);
+      }
+    };
+    input.onkeydown = (e) => {
+      if (e.key === "Enter" && !e.isComposing) button.click();
+    };
+    modal.open();
+    input.focus();
+    input.select();
+  }
+  confirmTrash(entries) {
+    const vault = this.app.vault;
+    const items = entries.map((f) => ({ f, path: f.path }));
+    if (!items.length || items.some(({ f }) => f === vault.getRoot())) return;
+    const modal = new Modal(this.app);
+    modal.titleEl.setText(tr77("\u79FB\u5230\u56DE\u6536\u7AD9\uFF1F", "Move to trash?"));
+    modal.contentEl.createEl("p", { text: items.length === 1 ? tr77("\u5C06\u5220\u9664\u300C", "Delete \u201C") + items[0].path + tr77("\u300D", "\u201D") + (dir(items[0].f) ? tr77("\u53CA\u5176\u5168\u90E8\u5185\u5BB9\u3002", " and all its contents?") : tr77("\u3002", "?")) : tr77("\u5C06\u5220\u9664\u9009\u4E2D\u7684 ", "Delete ") + items.length + tr77(" \u4E2A\u6587\u4EF6\u3002", " selected files?") });
+    if (items.length > 1) modal.contentEl.createEl("p", { text: items.slice(0, 4).map((x) => x.path).join("\u3001") + (items.length > 4 ? "\u2026" : "") });
+    const bar = modal.contentEl.createDiv("modal-button-container");
+    const cancel = bar.createEl("button", { text: tr77("\u53D6\u6D88", "Cancel") });
+    cancel.onclick = () => modal.close();
+    const button = bar.createEl("button", { text: tr77("\u79FB\u5230\u56DE\u6536\u7AD9", "Move to trash"), cls: "mod-warning" });
+    button.onclick = async () => {
+      if (button.disabled) return;
+      button.disabled = true;
+      try {
+        for (const { f, path } of items) {
+          if (f.path !== path || vault.getAbstractFileByPath(path) !== f) throw Error(tr77("\u76EE\u6807\u5DF2\u53D1\u751F\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9", "The selection changed. Select the items again."));
+          await vault.trash(f, true);
+        }
+      } catch (err) {
+        new Notice(tr77("\u64CD\u4F5C\u672A\u5B8C\u6210\uFF1A", "Could not complete the action: ") + err.message);
+      } finally {
+        modal.close();
+      }
+    };
+    modal.open();
+    cancel.focus();
+  }
+  trashItem(menu, entries) {
+    menu.addSeparator();
+    menu.addItem((i) => i.setTitle(tr77("\u5220\u9664", "Delete")).setIcon("trash-2").onClick(() => this.confirmTrash(entries)));
+  }
+  createItems(menu, folder) {
+    menu.addItem((i) => i.setTitle(tr77("\u65B0\u5EFA\u6587\u4EF6", "New file")).setIcon("file-plus").onClick(() => this.editName(folder, "file")));
+    menu.addItem((i) => i.setTitle(tr77("\u65B0\u5EFA\u6587\u4EF6\u5939", "New folder")).setIcon("folder-plus").onClick(() => this.editName(folder, "folder")));
+  }
+  markCuts77() {
+    for (const {view} of this.app.workspace.getLeavesOfType(ID)) {
+      for (const row of view.contentEl?.querySelectorAll(".fm77-row") || [])
+        row.classList.toggle("fm77-cut", this.isCut77(row.entry));
+    }
+  }
+  isCut77(f) {
+    return !!this.clip77?.cut && this.clip77.files.includes(f);
+  }
+  setClip77(files, cut) {
+    if (this.busy77) return;
+    this.clip77 = files.length ? {files:[...new Set(files)],cut} : null;
+    this.markCuts77();
+  }
+  transferMenu77(menu, files, dest) {
+    const add = (label,icon,run) => menu.addItem(i=>i.setTitle(label).setIcon(icon).onClick(run));
+    if (files.length && !files.includes(this.app.vault.getRoot())) {
+      add(tr77("复制","Copy"),"copy",()=>this.setClip77(files,false));
+      if (files.some(f=>this.isCut77(f)))
+        add(tr77("取消剪切","Cancel cut"),"undo-2",()=>this.setClip77([],false));
+      else add(tr77("剪切","Cut"),"scissors",()=>this.setClip77(files,true));
+    }
+    const clip=this.clip77;
+    if (dest && clip) add(tr77("粘贴","Paste"),"clipboard-paste",()=>this.transfer77(clip,dest));
+  }
+  inside77(f, dest) {
+    for (let p=dest;p;p=p.parent) if (p===f) return true;
+    return false;
+  }
+  async transfer77(clip, dest) {
+    if (!clip || this.busy77) return;
+    this.busy77=true;
+    const {vault,fileManager}=this.app, root=vault.getRoot();
+    const valid=f=>f===root || vault.getAbstractFileByPath(f.path)===f;
+    const destPath=dest.path, planned=[], reserved=new Set();
+    const occupied=async path=>!!vault.getAbstractFileByPath(path) || await vault.adapter.exists(path);
+    const stale=tr77("文件或目标已改变，请重新选择。","Source or destination changed. Select again.");
+    let completed=0;
+    try {
+      if (!dir(dest) || !valid(dest)) throw Error(stale);
+      for (const f of clip.files) {
+        if (f===root || !valid(f)) throw Error(stale);
+        if (this.inside77(f,dest)) throw Error(tr77("不能放入自身或子文件夹。","Cannot put a folder inside itself."));
+        if (clip.cut && f.parent===dest) continue;
+        const prefix=dest===root?"":destPath+"/", original=f.path;
+        const ext=dir(f)?"":f.name.match(/(?:\.excalidraw\.md|\.[^.]+)$/i)?.[0] || "";
+        const stem=f.name.slice(0,f.name.length-ext.length);
+        let path=prefix+f.name, n=2;
+        while (reserved.has(path.toLowerCase()) || await occupied(path)) {
+          if (clip.cut) throw Error(tr77("目标已有同名项目，未覆盖。","An item with this name already exists. Nothing overwritten.")+" "+path);
+          path=prefix+stem+" ("+(n++)+")"+ext;
+        }
+        reserved.add(path.toLowerCase());
+        planned.push({f,original,path});
+      }
+      for (const {f,original,path} of planned) {
+        if (await occupied(path) || !valid(f) || !valid(dest) || f.path!==original || dest.path!==destPath || this.inside77(f,dest)) throw Error(stale);
+        if (clip.cut) await fileManager.renameFile(f,path);
+        else await vault.copy(f,path);
+        completed++;
+      }
+      if (clip.cut && this.clip77?.cut) {
+        const remaining=this.clip77.files.filter(f=>!clip.files.includes(f));
+        this.clip77=remaining.length?{files:remaining,cut:true}:null;
+      }
+      if (planned.length && this.s.transferNotice77 !== false) new Notice((clip.cut?tr77("已移动到 ","Moved to "):tr77("已复制到 ","Copied to "))+destPath);
+    } catch(err) {
+      new Notice(tr77("操作停止，已完成 ","Stopped after ")+completed+"/"+clip.files.length+" · "+err.message);
+    } finally {
+      this.busy77=false;
+      this.markCuts77();
+    }
+  }
+  blankMenu(e, folder) {
+    e.preventDefault();
+    e.stopPropagation();
+    const menu = new Menu();
+    this.createItems(menu, folder);
+    if (this.clip77) { menu.addSeparator(); this.transferMenu77(menu,[],folder); }
+    if (this.s.code) {
+      menu.addSeparator();
+      this.codeItem(menu, folder);
+    }
+    menu.showAtMouseEvent(e);
+  }
+  showEntryMenu(e, f, row) {
+    e.preventDefault();
+    e.stopPropagation();
+    const { vault, workspace } = this.app;
+    const menu = new Menu(), top = row.classList.contains("fm77-top");
+    const add = (name, icon, fn) => menu.addItem((i) => i.setTitle(name).setIcon(icon).onClick(fn));
+    if (dir(f)) {
+      this.createItems(menu, f);
+      if (top) {
+        menu.addSeparator();
+        if (this.s.mode === "custom") add(tr77("\u66F4\u6362 SVG \u56FE\u6807\u2026", "Change SVG icon\u2026"), "shapes", () => this.chooseSVG(f));
+        else add(tr77("\u66F4\u6539\u7B14\u8BB0\u672C\u989C\u8272\u2026", "Change notebook color\u2026"), "palette", () => this.paint(f));
+        add(this.s.mode === "custom" ? tr77("\u5168\u90E8\u5207\u6362\u4E3A\u7B14\u8BB0\u672C\u6A21\u5F0F", "Switch all to notebooks") : tr77("\u5168\u90E8\u5207\u6362\u4E3A\u81EA\u5B9A\u4E49\u6A21\u5F0F", "Switch all to custom icons"), "repeat", () => {
+          this.s.mode = this.s.mode === "custom" ? "books" : "custom";
+          this.s.icons = true;
+          this.changed();
+        });
+      }
+      menu.addSeparator();
+    } else {
+      add(tr77("\u5728\u65B0\u6807\u7B7E\u9875\u6253\u5F00", "Open in new tab"), "file-plus", () => this.openEntry(f, true));
+      add(tr77("\u4F7F\u7528\u9ED8\u8BA4\u5E94\u7528\u6253\u5F00", "Open with default app"), "external-link", () => this.externalOpen77(f));
+    }
+    if (this.s.code) this.codeItem(menu, f);
+    add(Platform.isMacOS ? tr77("\u5728 Finder \u4E2D\u663E\u793A", "Show in Finder") : tr77("\u5728\u6587\u4EF6\u8D44\u6E90\u7BA1\u7406\u5668\u4E2D\u663E\u793A", "Show in File Explorer"), "folder-open", () => require("electron").shell.showItemInFolder(vault.adapter.getFullPath(f.path)));
+    menu.addSeparator();
+    this.transferMenu77(menu,[f],dir(f)?f:f.parent);
+    menu.addSeparator();
+    if (!top) {
+      add(tr77("\u81EA\u5B9A\u4E49\u56FE\u6807 \xB7 ", "Change icon \xB7 ") + iconLabel(f) + "\u2026", "shapes", () => this.chooseSVG(f, true));
+      menu.addSeparator();
+    }
+    add(tr77("\u590D\u5236\u8DEF\u5F84", "Copy path"), "copy", () => navigator.clipboard.writeText(vault.adapter.getFullPath(f.path)));
+    if (f !== vault.getRoot()) add(tr77("\u91CD\u547D\u540D", "Rename"), "pencil", () => this.editName(f, "rename"));
+    if (f !== vault.getRoot()) this.trashItem(menu, [f]);
+    menu.showAtMouseEvent(e);
+  }
+};
+var Preferences = class extends PluginSettingTab {
+  constructor(app, p) {
+    super(app, p);
+    this.p = p;
+  }
+  display() {
+    let host = this.containerEl;
+    const p = this.p, s = p.s;
+    host.empty();
+    const head = (name) => new Setting(host).setName(name).setHeading();
+    const toggle = (key, title, desc2 = "") => new Setting(host).setName(title).setDesc(desc2).addToggle((t) => t.setValue(s[key]).onChange((v) => {
+      s[key] = v;
+      p.changed();
+    }));
+    const slider = (key, title, min, max) => new Setting(host).setName(title).addSlider((t) => t.setLimits(min, max, 1).setValue(s[key]).setDynamicTooltip().onChange((v) => {
+      s[key] = v;
+      p.changed();
+    }));
+    new Setting(host).setName(tr77("\u754C\u9762\u8BED\u8A00", "Language")).addButton((b) => b.setButtonText(tr77("English", "\u7B80\u4F53\u4E2D\u6587")).onClick(async () => {
+      s.locale77 = english77 ? "zh" : "en";
+      await p.changed();
+      this.display();
+    }));
+    new Setting(host).setName(tr77("\u4E00\u7EA7\u76EE\u5F55\u56FE\u6807", "Top-level folder icons")).setDesc(tr77("自定义模式按文件夹名称推荐图标，未匹配时显示普通文件夹。右键可指定 SVG。额外 SVG 放入插件目录下的 icons 文件夹。", "Custom mode suggests icons by name and falls back to a folder. Right-click to choose an SVG. Add SVGs under icons in the plugin folder.")).addDropdown((t) => t.addOption("custom", tr77("\u81EA\u5B9A\u4E49\u6A21\u5F0F", "Custom icons")).addOption("books", tr77("\u7B14\u8BB0\u672C\u6A21\u5F0F", "Notebooks")).setValue(s.mode).onChange((v) => {
+      s.mode = v;
+      p.changed();
+    }));
+    toggle("suffix", tr77("\u663E\u793A\u5B8C\u6574\u6269\u5C55\u540D", "Show file extensions"), tr77("\u7ED8\u56FE\u6587\u4EF6\u663E\u793A\u4E3A .excalidraw\u3002\u5173\u95ED\u540E\u9690\u85CF\u6269\u5C55\u540D\u3002", "Drawings end in .excalidraw. Turn off to hide extensions."));
+    toggle("single", tr77("\u540C\u7EA7\u53EA\u5C55\u5F00\u4E00\u4E2A\u6587\u4EF6\u5939", "Expand one folder per level"), tr77("\u6253\u5F00\u53E6\u4E00\u4E2A\u6587\u4EF6\u5939\u65F6\u81EA\u52A8\u6536\u8D77\u540C\u7EA7\u76EE\u5F55\uFF0C\u5173\u95ED\u540E\u53EF\u540C\u65F6\u5C55\u5F00\u591A\u4E2A\u3002", "Opening a folder collapses its siblings. Turn off to keep multiple folders open."));
+    const legacy = Platform.isMacOS && this.app.plugins.getPlugin("local-red-minimize");
+    const desc = !p.closeNow ? tr77("\u5F53\u524D\u7A97\u53E3\u63A5\u53E3\u4E0D\u53EF\u7528\u3002", "Window controls are unavailable.") : legacy ? tr77("\u65E7\u7248\u5173\u95ED\u65F6\u6700\u5C0F\u5316\u6B63\u5728\u63A5\u7BA1\u3002\u505C\u7528\u65E7\u63D2\u4EF6\u540E\uFF0C\u6B64\u5F00\u5173\u751F\u6548\u3002", "Disable the previous minimize plugin to use this setting.") : tr77("\u6700\u5C0F\u5316\u4E3B\u7A97\u53E3\u3002\u9700\u8981\u5173\u95ED\u65F6\u53EF\u4F7F\u7528\u547D\u4EE4\u300C\u771F\u6B63\u5173\u95ED\u5F53\u524D\u5E93\u7A97\u53E3\u300D\u3002", "Minimize the main window. To close it, run \u201CClose vault window without minimizing\u201D.");
+    toggle(Platform.isMacOS ? "macMin" : "winMin", Platform.isMacOS ? tr77("\u5173\u95ED\u65F6\u6700\u5C0F\u5316\u5230 Dock", "Minimize to Dock on close") : tr77("\u5173\u95ED\u65F6\u6700\u5C0F\u5316\u5230\u4EFB\u52A1\u680F", "Minimize to taskbar on close"), desc);
+    const details = this.containerEl.createEl("details", { cls: "fm77-advanced" });
+    details.createEl("summary", { text: tr77("\u9AD8\u7EA7", "Advanced") });
+    host = details.createDiv();
+    head(tr77("\u7EAF\u6587\u672C\u7F16\u8F91", "Plain text"));
+    toggle("textEnabled", tr77("\u4F7F\u7528 77 \u7EAF\u6587\u672C\u7F16\u8F91\u5668", "Use the 77 text editor"), tr77("\u66F4\u6539\u540E\u91CD\u542F Obsidian \u66F4\u65B0\u7CFB\u7EDF\u5185\u7684\u6587\u4EF6\u5173\u8054\u3002Word\u3001PDF \u548C Markdown \u4FDD\u6301\u539F\u6709\u5173\u8054\u3002", "Restart Obsidian to update file associations. Word, PDF and Markdown keep their current viewers."));
+    const group = new Setting(host).setName(tr77("\u6587\u672C\u6587\u4EF6\u540E\u7F00", "Text file extensions")).setDesc(tr77("\u7528\u7A7A\u683C\u6216\u9017\u53F7\u5206\u9694\uFF0C\u652F\u6301 log \u548C .log\u300277 \u5185\u91CD\u65B0\u6253\u5F00\u5373\u751F\u6548\uFF0C\u5176\u4ED6\u5165\u53E3\u9700\u91CD\u542F\u3002", "Separate extensions with spaces or commas. Both log and .log work. Reopen in 77 or restart Obsidian for other views."));
+    const field = host.createEl("textarea", { cls: "fm77-ext-list", attr: { "aria-label": tr77("\u6587\u672C\u6587\u4EF6\u540E\u7F00", "Text file extensions"), spellcheck: "false" } });
+    field.value = s.textExt.split(" ").join(", ");
+    const actions = host.createDiv("fm77-ext-actions");
+    const feedback = actions.createSpan({ text: tr77("\u5DF2\u542F\u7528 ", "Enabled ") + parseExtensions(s.textExt).extensions.length + tr77(" \u79CD\u540E\u7F00", " extensions") });
+    const apply = actions.createEl("button", { text: tr77("\u4FDD\u5B58\u540E\u7F00", "Save extensions"), cls: "mod-cta" });
+    field.oninput = () => feedback.setText(tr77("\u4FEE\u6539\u540E\u8BF7\u4FDD\u5B58", "Save your changes"));
+    apply.onclick = async () => {
+      const { extensions, bad } = parseExtensions(field.value);
+      if (bad.length || !extensions.length) {
+        feedback.setText(bad.length ? tr77("\u4E0D\u53EF\u7528\u7684\u540E\u7F00\uFF1A", "Unsupported extensions: ") + bad.join(tr77("\u3001", ", ")) : tr77("\u8BF7\u81F3\u5C11\u4FDD\u7559\u4E00\u4E2A\u540E\u7F00", "Keep at least one extension."));
+        return;
+      }
+      s.textExt = extensions.join(" ");
+      await p.changed();
+      field.value = extensions.join(", ");
+      feedback.setText(tr77("\u5DF2\u4FDD\u5B58 ", "Saved ") + extensions.length + tr77(" \u79CD\u540E\u7F00", " extensions"));
+    };
+    toggle("autoSave77", tr77("\u81EA\u52A8\u4FDD\u5B58\u6587\u672C", "Auto-save text"), tr77("\u5173\u95ED\u540E\u53EF\u6309 Ctrl / Cmd + S \u4FDD\u5B58\uFF0C\u5173\u95ED\u6587\u4EF6\u65F6\u4E5F\u4F1A\u4FDD\u5B58\u3002", "When off, use Ctrl / Cmd + S. Closing a file also saves it."));
+    new Setting(host).setName(tr77("\u6587\u672C\u81EA\u52A8\u6362\u884C", "Wrap lines")).addToggle((t) => t.setValue(s.wrap77).onChange((v) => {
+      s.wrap77 = v;
+      for (const leaf of this.app.workspace.getLeavesOfType(TEXT_ID)) leaf.view.wrap77?.();
+      p.changed();
+    }));
+    new Setting(host).setName(tr77("Huawei VRP \u8BED\u6CD5\u9AD8\u4EAE", "Huawei VRP syntax highlighting")).setDesc(tr77("\u5BF9 77 \u7EAF\u6587\u672C\u7F16\u8F91\u5668\u4E2D\u7684\u6240\u6709\u540E\u7F00\u751F\u6548\uFF0C\u4E0D\u63D0\u4F9B\u547D\u4EE4\u63D0\u793A\u3002", "Highlight all formats in the 77 text editor without code completion.")).addToggle((t) => t.setValue(s.vrp77).onChange((v) => {
+      s.vrp77 = v;
+      for (const leaf of this.app.workspace.getLeavesOfType(TEXT_ID)) leaf.view.wrap77?.();
+      p.changed();
+    }));
+    head(tr77("\u5916\u90E8\u5E94\u7528", "External apps"));
+    const confirmSetting = new Setting(host).setName(tr77("\u4F7F\u7528 77 \u6253\u5F00\u786E\u8BA4\u7A97", "Use the 77 confirmation dialog")).setDesc(tr77("\u81EA\u52A8\u8BC6\u522B\u672C\u673A\u9ED8\u8BA4\u5E94\u7528\u3002\u5173\u95ED\u540E\u4F7F\u7528 Obsidian \u539F\u63D0\u793A\u3002", "Detect the default app on this device. Turn off to use Obsidian\u2019s prompt.")).addToggle((t) => t.setValue(s.external77).onChange((v) => {
+      s.external77 = v;
+      p.changed();
+    }));
+    confirmSetting.setDisabled(p.silent77);
+    new Setting(host).setName(tr77("\u5173\u95ED\u6240\u6709\u5916\u90E8\u6253\u5F00\u63D0\u793A", "Skip all external open prompts")).setDesc(tr77("\u4EC5\u5BF9\u672C\u673A\u5F53\u524D\u5E93\u7684 77 \u751F\u6548\u3002\u70B9\u51FB\u6587\u4EF6\u4F1A\u76F4\u63A5\u4EA4\u7ED9\u7CFB\u7EDF\uFF0C\u53EF\u80FD\u8FD0\u884C\u7A0B\u5E8F\u6216\u811A\u672C\u3002\u4EC5\u5EFA\u8BAE\u5728\u53EF\u4FE1\u5E93\u5F00\u542F\u3002\u7CFB\u7EDF\u5B89\u5168\u63D0\u793A\u4E0D\u53D7\u5F71\u54CD\u3002", "Only for 77 in this vault on this device. Clicking files may run programs or scripts. Use only in trusted vaults. System warnings still apply.")).addToggle((t) => t.setValue(p.silent77).onChange((v) => {
+      p.setSilent77(v);
+      confirmSetting.setDisabled(p.silent77);
+      if (p.silent77 !== v) t.setValue(p.silent77);
+    }));
+    head(tr77("\u53CC\u680F\u5916\u89C2", "Layout"));
+    new Setting(host).setName(tr77("一级栏宽度（像素）","First pane width (px)"))
+      .setDesc(tr77("按设备保存。拖动外侧边界只调整二级栏，双击内部分隔线恢复默认宽度。","Saved on this device. Drag the outer edge to resize the second pane. Double-click the divider to reset."))
+      .addSlider(t=>t.setLimits(88,Math.max(560,p.leftPx77||0),1).setValue(p.leftPx77||160).setDynamicTooltip().onChange(v=>p.setWidth77(v)));
+    slider("height", tr77("\u884C\u9AD8\uFF08\u50CF\u7D20\uFF09", "Row height (px)"), 26, 46);
+    toggle("icons", tr77("\u663E\u793A\u6587\u4EF6\u548C\u6587\u4EF6\u5939\u56FE\u6807", "Show file and folder icons"), tr77("\u5185\u7F6E 86 \u6761\u6587\u4EF6\u7C7B\u578B\u89C4\u5219", "Includes 86 file type rules."));
+    toggle("tabIcons77", tr77("标签页同步文件图标", "Show file icons in tabs"), tr77("在标签标题左侧使用与文件列表相同的图标。", "Match each tab icon to the file list."));
+    toggle("marks", tr77("\u663E\u793A\u7BAD\u5934\u548C\u5706\u70B9", "Show arrows and dots"));
+    toggle("lines", tr77("\u663E\u793A\u5C42\u7EA7\u5F15\u5BFC\u7EBF", "Show indentation guides"));
+    head(tr77("\u6D4F\u89C8\u4E0E\u6392\u5E8F", "Navigation and sorting"));
+    toggle("typed", tr77("\u5148\u6309\u6587\u4EF6\u7C7B\u578B\uFF0C\u518D\u6309\u540D\u79F0\u6392\u5E8F", "Sort by file type, then name"));
+    toggle("filesFirst", tr77("\u6587\u4EF6\u6392\u5728\u6587\u4EF6\u5939\u4E4B\u524D", "List files before folders"));
+    toggle("showFiles", tr77("\u5DE6\u680F\u663E\u793A\u6839\u76EE\u5F55\u6587\u4EF6", "Show root files on the left"));
+    toggle("follow", tr77("\u5207\u6362\u7B14\u8BB0\u65F6\u81EA\u52A8\u5B9A\u4F4D", "Reveal active note automatically"));
+    toggle("transferNotice77", tr77("移动、复制和粘贴提示", "Move, copy and paste notifications"), tr77("操作成功后在右上角显示目标位置。关闭后仍会提示重名和操作失败。", "Show the destination after a successful transfer. Conflicts and errors are always shown."));
+    toggle("code", tr77("\u53F3\u952E\u663E\u793A\u300C\u7528 VS Code \u6253\u5F00\u300D", "Show \u201COpen in VS Code\u201D in menus"));
+    new Setting(host).setName(tr77("\u6062\u590D\u9ED8\u8BA4\u8BBE\u7F6E", "Reset settings")).addButton((b) => b.setButtonText(tr77("\u6062\u590D\u9ED8\u8BA4", "Reset")).onClick(() => {
+      p.setSilent77(false);
+      p.defaultWidth77();
+      Object.assign(s, defaults, { colors: {}, order: [], customMap: {}, typeIcons: {}, sort77:{}, manual77:{} });
+      for (const { view } of this.app.workspace.getLeavesOfType(TEXT_ID)) view.wrap77?.();
+      p.changed();
+      this.display();
+    }));
+  }
+};
+var Explorer = class extends ItemView {
+  constructor(leaf, p) {
+    super(leaf);
+    this.p = p;
+    this.s = p.s;
+    this.chosen = /* @__PURE__ */ new Set();
+    this.opened = /* @__PURE__ */ new Set();
+    this.pages = /* @__PURE__ */ new Map();
+    this.query = "";
+    this.flat = false;
+  }
+  getViewType() {
+    return ID;
+  }
+  getDisplayText() {
+    return NAME;
+  }
+  getIcon() {
+    return "folders";
+  }
+  getState() {
+    return { ...super.getState(), folder: this.root?.path || this.startPath || "/" };
+  }
+  async setState(state, result) {
+    await super.setState(state, result);
+    this.startPath = state?.folder;
+    if (!this.startPath) return;
+    const f = this.app.vault.getAbstractFileByPath(this.startPath || "/");
+    if (this.list && dir(f) && f.parent === this.app.vault.getRoot() && this.root !== f) this.select(f);
+  }
+  async onOpen() {
+    const { vault, workspace: w } = this.app;
+    const host = this.contentEl;
+    host.empty();
+    host.addClass("fm77");
+    const base = vault.getRoot();
+    this.root = vault.getAbstractFileByPath(this.startPath || w.getActiveFile()?.path.split("/")[0] || "/");
+    if (!dir(this.root) || this.root.parent !== base) this.root = this.notebooks()[0] || base;
+    const left = host.createDiv("fm77-left"), split = host.createDiv("fm77-split"), right = host.createDiv("fm77-right");
+    const applyWidth = () => {
+      if (!this.p.leftPx77 && host.clientWidth > 0)
+        this.p.setWidth77(host.clientWidth * this.s.width / 100);
+      if (this.p.leftPx77) host.style.setProperty("--fm77-w", this.p.leftPx77+"px");
+    };
+    // Migrate once, after the dock has a real width. Hidden tabs can start at zero.
+    let disposed = false, observer;
+    w.onLayoutReady(() => {
+      if (disposed) return;
+      applyWidth();
+      if (!this.p.leftPx77) {
+        observer = new ResizeObserver(() => {
+          applyWidth();
+          if (this.p.leftPx77) observer.disconnect();
+        });
+        observer.observe(host);
+      }
+    });
+    this.register(()=>{disposed=true;observer?.disconnect()});
+    let drag;
+    split.onpointerdown = e => {
+      if (e.button !== 0 || !e.isPrimary) return;
+      drag = {id:e.pointerId, start:e.clientX, width:left.getBoundingClientRect().width};
+      split.setPointerCapture(e.pointerId);
+    };
+    split.onpointermove = e => {
+      if (!drag || drag.id!==e.pointerId || !split.hasPointerCapture(e.pointerId)) return;
+      const px = Math.min(host.clientWidth-81, drag.width+e.clientX-drag.start);
+      this.p.setWidth77(px, false);
+      host.style.setProperty("--fm77-w", this.p.leftPx77+"px");
+    };
+    split.onpointerup = split.onlostpointercapture = split.onpointercancel = e => {
+      if (!drag || e.pointerId !== drag.id) return;
+      drag=null;
+      this.p.setWidth77(this.p.leftPx77);
+    };
+    split.ondblclick = () => this.p.setWidth77(host.clientWidth * .4);
+    const a = left.createDiv("fm77-bar"), b = right.createDiv("fm77-bar");
+    this.settings77 = action(a, "settings-2", tr77("77 File Manager \u8BBE\u7F6E", "77 File Manager settings"), () => this.p.preferences());
+    this.leftFile = w.getActiveFile()?.parent === base ? w.getActiveFile() : null;
+    this.left = left.createDiv("fm77-list");
+    this.fold = action(b, "chevrons-up-down", tr77("\u5168\u90E8\u5C55\u5F00", "Expand all"), () => {
+      const close = this.flat || this.opened.size > 0;
+      this.flat = false;
+      this.opened.clear();
+      this.bulk = !close;
+      if (this.bulk && this.root !== base) {
+        const stack = [this.root];
+        while (stack.length) {
+          for (const f of stack.pop().children) if (dir(f) && !f.name.startsWith(".")) {
+            this.opened.add(f);
+            stack.push(f);
+          }
+        }
+      }
+      this.list.scrollTop = 0;
+      this.searchBox(false);
+    });
+    this.sortButton77 = action(b,"arrow-down-wide-narrow",tr77("排序","Sort"),()=>this.sortMenu77());
+    this.sortButton77.addClass("fm77-sort");
+    this.sortButton77.setAttribute("aria-haspopup","menu");
+    this.search = action(b, "search", tr77("\u641C\u7D22\u5F53\u524D\u76EE\u5F55\u548C\u5B50\u76EE\u5F55", "Search this folder and subfolders"), () => this.searchBox(this.input.hidden));
+    this.input = right.createEl("input", { type: "search", placeholder: tr77("\u641C\u7D22\u6587\u4EF6\u540D\u6216\u8DEF\u5F84\u2026", "Search by name or path\u2026"), cls: "fm77-search" });
+    this.input.hidden = true;
+    this.input.oninput = () => {
+      this.query = this.input.value.trim().toLowerCase();
+      clearTimeout(this.delay);
+      this.delay = setTimeout(() => {
+        this.list.scrollTop = 0;
+        this.render77();
+      }, 120);
+    };
+    this.input.onkeydown = (e) => {
+      if (e.key === "Escape") this.searchBox(false);
+    };
+    this.list = right.createDiv("fm77-list");
+    this.wireTransfer77(host,base);
+    this.left.tabIndex=this.list.tabIndex=-1;
+    this.left.oncontextmenu = (e) => this.p.blankMenu(e, base);
+    this.list.oncontextmenu = (e) => this.p.blankMenu(e, e.target.closest(".fm77-branch")?.folder77 || this.root);
+    this.closed77=false;
+    this.dates77=new WeakMap();
+    this.dateQueue77=[];
+    this.register(()=>{this.closed77=true;this.dateQueue77.length=0});
+    this.registerEvent(vault.on("modify",f=>{
+      if (!["mtime","size"].includes(this.sortRule77().by) || !f.path.startsWith(this.root.path+"/")) return;
+      clearTimeout(this.redraw);
+      this.redraw=setTimeout(()=>this.render77(),250);
+    }));
+    for (const type of ["create", "delete", "rename"]) this.registerEvent(vault.on(type, (f) => {
+      this.dates77=new WeakMap(); this.dateQueue77.length=0;
+      if (type === "delete") {
+        this.opened.delete(f);
+        this.pages.delete(f);
+        if (this.root === f) this.root = base;
+      }
+      clearTimeout(this.redraw);
+      this.redraw = setTimeout(() => this.render77(), 100);
+    }));
+    this.registerEvent(w.on("file-open", (f) => {
+      this.leftFile = f?.parent === base ? f : null;
+      this.chosen.clear();
+      if (f && this.s.follow) this.locate(f);
+      else this.highlight();
+    }));
+    this.register(() => {
+      clearTimeout(this.redraw);
+      clearTimeout(this.delay);
+    });
+    this.render77();
+  }
+  searchBox(show) {
+    this.input.hidden = !show;
+    this.search.toggleClass("is-active", show);
+    if (show) this.input.focus();
+    else {
+      this.query = "";
+      this.input.value = "";
+    }
+    this.render77();
+  }
+  select(folder) {
+    this.leftFile = null;
+    this.bulk = false;
+    this.root = folder;
+    this.anchor = null;
+    this.chosen.clear();
+    this.opened.clear();
+    this.pages.clear();
+    this.flat = false;
+    this.list.scrollTop = 0;
+    this.searchBox(false);
+    this.app.workspace.requestSaveLayout();
+  }
+  locate(file) {
+    this.leftFile = file.parent === this.app.vault.getRoot() ? file : null;
+    const parents = [];
+    let p = file.parent;
+    while (p && !p.isRoot()) {
+      parents.unshift(p);
+      p = p.parent;
+    }
+    if (!parents.length) {
+      this.highlight();
+      this.left.querySelector(".fm77-file.is-active")?.scrollIntoView({ block: "nearest" });
+      return;
+    }
+    if (this.bulk && this.root === parents[0] && parents.slice(1).every((f) => this.opened.has(f))) {
+      this.target = file;
+      this.searchBox(false);
+      this.target = null;
+      this.list.querySelector(".is-active")?.scrollIntoView({ block: "nearest" });
+      return;
+    }
+    this.bulk = false;
+    this.root = parents.shift();
+    this.opened = new Set(parents.reverse());
+    this.flat = false;
+    this.target = file;
+    this.searchBox(false);
+    this.target = null;
+    this.app.workspace.requestSaveLayout();
+    this.list.querySelector(".is-active")?.scrollIntoView({ block: "nearest" });
+    this.left.querySelector(".is-active")?.scrollIntoView({ block: "nearest" });
+  }
+  notebooks() {
+    const rank = new Map(this.s.order.map((name, i) => [name, i]));
+    return this.app.vault.getRoot().children.filter((f) => dir(f) && !f.name.startsWith(".")).sort((a, b) => (rank.get(a.path) ?? Infinity) - (rank.get(b.path) ?? Infinity) || cmp(a.name, b.name));
+  }
+  sortRule77() {
+    const rule = this.s.sort77["/" + this.root.path];
+    return rule && ["name","type","ctime","mtime","size","manual"].includes(rule.by)
+      ? rule : { by: this.s.typed ? "type" : "name", desc: false };
+  }
+  sortLabels77() {
+    return {
+      name: [tr77("文件名","Name"), "text"],
+      type: [tr77("文件类型","File type"), "shapes"],
+      ctime: [tr77("创建时间","Date created"), "calendar-plus"],
+      mtime: [tr77("修改时间","Date modified"), "clock"],
+      size: [tr77("文件大小","File size"), "hard-drive"],
+      manual: [tr77("自定义顺序","Custom order"), "arrow-up-down"]
+    };
+  }
+  setSort77(by, desc) {
+    const key = "/" + this.root.path;
+    if (by) this.s.sort77[key] = { by, desc: !!desc };
+    else delete this.s.sort77[key];
+    if (by === "manual") {
+      this.query = this.input.value = "";
+      this.input.hidden = true;
+      this.search.removeClass("is-active");
+      this.flat = false;
+    }
+    this.list.scrollTop = 0;
+    return this.p.changed().catch(() => new Notice(tr77("排序保存失败","Could not save sort order")));
+  }
+  sortMenu77() {
+    if (this.root.isRoot()) return;
+    const rule = this.sortRule77(), menu = new Menu(), root = this.root;
+    const item = (title, icon, checked, fn) => menu.addItem(i => i.setTitle(title).setIcon(icon).setChecked(checked).onClick(() => {
+      if (root === this.root) return fn();
+    }));
+    for (const [key,[label,icon]] of Object.entries(this.sortLabels77())) {
+      if (key === "manual") menu.addSeparator();
+      item(label,icon,rule.by === key,()=>this.setSort77(key, rule.by === key ? rule.desc : ["ctime","mtime","size"].includes(key)));
+    }
+    if (rule.by !== "manual") {
+      menu.addSeparator();
+      const time = ["ctime","mtime"].includes(rule.by);
+      item(time ? tr77("升序 · 最早在前","Ascending · Oldest first") : tr77("升序","Ascending"), "arrow-up",!rule.desc,()=>this.setSort77(rule.by,false));
+      item(time ? tr77("降序 · 最新在前","Descending · Newest first") : tr77("降序","Descending"), "arrow-down",!!rule.desc,()=>this.setSort77(rule.by,true));
+    }
+    if (this.s.sort77["/"+root.path]) {
+      menu.addSeparator();
+      menu.addItem(i => i.setTitle(tr77("跟随默认设置","Use default sorting")).setIcon("rotate-ccw").onClick(()=>{if(root===this.root)return this.setSort77(null)}));
+    }
+    const rect = this.sortButton77.getBoundingClientRect();
+    menu.showAtPosition({x:Math.round(rect.left),y:Math.round(rect.bottom+4)});
+  }
+  // TFolder has no stat. Read only visible directories, never walk their contents.
+  readDates77(folders) {
+    const adapter = this.app.vault.adapter;
+    for (const f of folders) if (dir(f) && !this.dates77.has(f)) {
+      this.dates77.set(f,null);
+      this.dateQueue77.push(f);
+    }
+    if (this.dateBusy77 || !this.dateQueue77.length) return;
+    this.dateBusy77 = true;
+    const drain = async () => {
+      while (!this.closed77 && this.dateQueue77.length) {
+        await Promise.all(this.dateQueue77.splice(0,8).map(async f => {
+          const path = f.path;
+          try {
+            const stat = await require("fs").promises.stat(adapter.getFullPath(path));
+            if (f.path === path && this.dates77.get(f) === null)
+              this.dates77.set(f,{ctime:stat.birthtimeMs,mtime:stat.mtimeMs});
+          } catch { if (this.dates77.get(f) === null) this.dates77.set(f,{}); }
+        }));
+      }
+      this.dateBusy77 = false;
+      if (!this.closed77 && ["ctime","mtime"].includes(this.sortRule77().by)) this.render77();
+    };
+    void drain();
+  }
+  ordered77(folder, entries, flat = false) {
+    const {by,desc} = this.sortRule77(), sign = desc ? -1 : 1;
+    if (by === "manual" && !flat) {
+      const order = this.s.manual77["/"+folder.path];
+      const rank = new Map((Array.isArray(order) ? order : []).map((n,i)=>[n,i]));
+      return entries.sort((a,b)=>(rank.get(a.name) ?? Infinity)-(rank.get(b.name) ?? Infinity) || compare(this.s,a,b));
+    }
+    const time = by==="ctime" || by==="mtime";
+    if (time) this.readDates77(entries);
+    const value = f => dir(f) ? this.dates77.get(f)?.[by] : f.stat?.[by];
+    return entries.sort((a,b)=>{
+      if (dir(a)!==dir(b)) return compare(this.s,a,b);
+      let n=0;
+      if (by==="type" && !dir(a)) n=cmp(fileType(a),fileType(b));
+      if (time || (by==="size" && !dir(a))) {
+        const x=value(a),y=value(b);
+        if (Number.isFinite(x)!==Number.isFinite(y)) return Number.isFinite(x)?-1:1;
+        n=x-y;
+      }
+      return sign*(n || cmp(a.name,b.name) || cmp(a.path,b.path));
+    });
+  }
+  move77(f, target, after, fromDrop=false) {
+    const parent=f.parent;
+    if (!parent || parent!==target.parent || this.flat || this.query || (!fromDrop && this.sortRule77().by!=="manual")) return;
+    const order=this.ordered77(parent,parent.children.filter(x=>!x.name.startsWith(".")));
+    if (!order.includes(f)||!order.includes(target)||f===target) return;
+    order.splice(order.indexOf(f),1);
+    order.splice(order.indexOf(target)+Number(after),0,f);
+    if (fromDrop) this.s.sort77["/"+this.root.path]={by:"manual",desc:false};
+    this.s.manual77["/"+parent.path]=order.map(x=>x.name);
+    this.focusAfter77=f;
+    const saved=this.p.changed().catch(()=>new Notice(tr77("顺序保存失败","Could not save order")));
+    this.focusEntry(f);
+    this.focusAfter77=null;
+    return saved;
+  }
+  wireTransfer77(host, base) {
+    let drag, marked;
+    const clear=()=>{
+      marked?.classList.remove("fm77-before","fm77-after","fm77-drop");
+      marked=null;
+    };
+    const stop=()=>{clear();drag=null};
+    this.startDrag77=(e,f)=>{
+      const files=this.chosen.has(f)?Array.from(this.chosen):[f];
+      drag={files,cut:true};
+      e.dataTransfer.effectAllowed="all";
+      e.dataTransfer.setData("application/x-fm77-entry","77");
+      if (!dir(f)) e.dataTransfer.setData("text/plain",this.app.fileManager.generateMarkdownLink(f,this.app.workspace.getActiveFile()?.path || ""));
+    };
+    const target=e=>{
+      if (!drag || !Array.from(e.dataTransfer.types).includes("application/x-fm77-entry")) return;
+      const row=e.target.closest(".fm77-row"), f=row?.entry;
+      const left=this.left.contains(e.target);
+      if (!left && !this.list.contains(e.target)) return;
+      if (f && drag.files.includes(f)) return;
+      if (f && !left && !this.flat && !this.query && drag.files.length===1 && drag.files[0].parent===f.parent) {
+        const box=row.getBoundingClientRect(), at=(e.clientY-box.top)/box.height;
+        if (!dir(f) || at<0.24 || at>0.76)
+          return {row,order:f,after:at>0.5};
+      }
+      if (f && !dir(f)) return;
+      const dest=f || e.target.closest(".fm77-branch")?.folder77 || (left?base:this.root);
+      if (!dest || drag.files.some(x=>this.p.inside77(x,dest)) || drag.files.every(x=>x.parent===dest)) return;
+      return {row:row || e.target.closest(".fm77-branch") || (left?this.left:this.list),dest};
+    };
+    host.ondragover=e=>{
+      if (!drag) return;
+      clear();
+      const hit=target(e);
+      e.preventDefault();e.stopPropagation();
+      e.dataTransfer.dropEffect=hit?"move":"none";
+      if (!hit) return;
+      marked=hit.row;
+      marked.classList.add(hit.order?(hit.after?"fm77-after":"fm77-before"):"fm77-drop");
+    };
+    host.ondragleave=e=>{if(!host.contains(e.relatedTarget))clear()};
+    host.ondrop=e=>{
+      if (!drag) return;
+      e.preventDefault();e.stopPropagation();
+      const hit=target(e), source=drag;
+      stop();
+      if (hit?.order) this.move77(source.files[0],hit.order,hit.after,true);
+      else if (hit?.dest) this.p.transfer77(source,hit.dest);
+    };
+    this.registerDomEvent(host.ownerDocument,"dragend",stop,true);
+    this.registerDomEvent(host.ownerDocument,"keydown",e=>{
+      if (e.key==="Escape" && this.p.clip77?.cut) this.p.setClip77([],false);
+      if (!host.contains(e.target) || e.target.closest("input,textarea,[contenteditable=true]") || !(e.metaKey||e.ctrlKey) || e.altKey || e.shiftKey) return;
+      const key=e.key.toLowerCase(), f=e.target.closest(".fm77-row")?.entry;
+      if (key==="v" && this.p.clip77) {
+        e.preventDefault();e.stopPropagation();
+        this.p.transfer77(this.p.clip77,dir(f)?f:f?.parent || (this.left.contains(e.target)?base:this.root));
+      } else if (f && (key==="c" || key==="x")) {
+        e.preventDefault();e.stopPropagation();
+        this.p.setClip77(this.chosen.has(f)?[...this.chosen]:[f],key==="x");
+      }
+    },true);
+    this.register(()=>{stop();host.ondragover=host.ondragleave=host.ondrop=null});
+  }
+  reorderable(row, folder) {
+    let drag;
+    const clear = () => {
+      row.removeClass("fm77-drag");
+      drag?.target?.removeClass("fm77-before", "fm77-after");
+    };
+    row.onpointerdown = (e) => {
+      if (e.button !== 0 || !e.isPrimary || e.ctrlKey || e.metaKey) return;
+      drag = { id: e.pointerId, y: e.clientY };
+      row.setPointerCapture(e.pointerId);
+    };
+    row.onpointermove = (e) => {
+      if (!drag || drag.id !== e.pointerId || !drag.active && Math.abs(drag.y - e.clientY) < 5) return;
+      drag.active = true;
+      clear();
+      drag.target = null;
+      row.addClass("fm77-drag");
+      const box = this.left.getBoundingClientRect();
+      if (e.clientX < box.left || e.clientX > box.right) return;
+      if (e.clientY < box.top + 18) this.left.scrollTop -= 12;
+      if (e.clientY > box.bottom - 18) this.left.scrollTop += 12;
+      const rows = Array.from(this.left.querySelectorAll(".fm77-top")).filter((r) => r !== row);
+      if (!rows.length) return;
+      const next = rows.find((r) => {
+        const b = r.getBoundingClientRect();
+        return e.clientY < b.top + b.height / 2;
+      });
+      drag.target = next || rows.at(-1);
+      drag.after = !next;
+      drag.target.addClass(next ? "fm77-before" : "fm77-after");
+    };
+    row.onlostpointercapture = row.onpointercancel = () => {
+      clear();
+      drag = null;
+    };
+    row.onpointerup = (e) => {
+      if (!drag || drag.id !== e.pointerId) return;
+      const { target, active, after } = drag;
+      clear();
+      drag = null;
+      if (!active) return;
+      this.blockClick = Date.now() + 220;
+      if (!target) return;
+      const order = this.notebooks().filter((f) => f !== folder);
+      const index = order.indexOf(target.entry);
+      if (index < 0) return;
+      order.splice(index + Number(after), 0, folder);
+      this.s.order = order.map((f) => f.path);
+      this.p.changed().catch(() => new Notice(tr77("\u987A\u5E8F\u4FDD\u5B58\u5931\u8D25\uFF0C\u8BF7\u68C0\u67E5\u914D\u7F6E\u76EE\u5F55\u6743\u9650", "Could not save the order. Check folder permissions.")));
+    };
+  }
+  highlight() {
+    const active = this.app.workspace.getActiveFile();
+    const selected = this.s.showFiles && this.leftFile?.parent === this.app.vault.getRoot() ? this.leftFile : null;
+    const leftMulti = [...this.chosen].some((f) => f.parent === this.app.vault.getRoot());
+    for (const el of this.left.querySelectorAll(".fm77-top")) el.toggleClass("is-active", !selected && !leftMulti && el.entry === this.root);
+    for (const el of this.contentEl.querySelectorAll(".fm77-file")) el.toggleClass("is-active", this.chosen.size ? this.chosen.has(el.entry) : this.left.contains(el) ? el.entry === selected : el.entry === active);
+  }
+  drawIcon(row, f, solid) {
+    if (!this.s.icons) return;
+    const el = row.createSpan("fm77-icon");
+    this.p.paintIcon77(el, f, solid);
+  }
+  row(host, f, depth, top = false) {
+    const folder = dir(f), active = folder ? top ? this.root === f : this.opened.has(f) : this.app.workspace.getActiveFile() === f;
+    const row = host.createDiv({ cls: "fm77-row " + (top && folder ? "fm77-top" : folder ? "fm77-dir" : "fm77-file"), attr: { role: "button", tabindex: "0", title: f.path } });
+    row.entry = f;
+    if (this.p.isCut77(f)) row.addClass("fm77-cut");
+    if (top && folder) this.reorderable(row, f);
+    row.toggleClass("is-active", active && (!folder || top));
+    if (folder && !top) {
+      row.setAttribute("aria-expanded", String(active));
+      if (this.s.marks) {
+        const marker = row.createSpan("fm77-mark");
+        if (depth === 0) setIcon(marker, active ? "chevron-down" : "chevron-right");
+        else marker.addClass("fm77-dot");
+      }
+    }
+    if (top && folder && this.s.mode === "custom") {
+      row.addClass("fm77-notebook");
+      if (this.s.icons) this.p.decorate(row.createSpan("fm77-symbol"), this.p.preferred(f));
+    } else if (top && folder && this.s.mode === "books" && !f.isRoot()) {
+      row.addClass("fm77-notebook");
+      row.style.setProperty("--book", this.p.bookColor(f));
+      if (this.s.icons) row.createSpan("fm77-book");
+    } else this.drawIcon(row, f, active);
+    const name = top && folder && f.isRoot() ? this.app.vault.getName() : folder ? f.name : visibleName(f, this.s.suffix);
+    row.createSpan({ cls: "fm77-name", text: name });
+    if ((this.query || this.flat) && !top && f.parent !== this.root) row.createSpan({ cls: "fm77-path", text: f.parent.path });
+    const manual = !top && !this.query && !this.flat && this.sortRule77().by === "manual";
+
+    row.oncontextmenu = (e) => {
+      if (!this.chosen.has(f) || this.chosen.size < 2) return this.p.showEntryMenu(e, f, row);
+      e.preventDefault();
+      e.stopPropagation();
+      const m = new Menu(), files = Array.from(this.chosen);
+      this.p.transferMenu77(m,files,f.parent);
+      m.addSeparator();
+      m.addItem((i) => i.setTitle(tr77("\u590D\u5236 ", "Copy ") + files.length + tr77(" \u4E2A\u7EDD\u5BF9\u8DEF\u5F84", " absolute paths")).setIcon("copy").onClick(() => navigator.clipboard.writeText(files.map((x) => this.app.vault.adapter.getFullPath(x.path)).join("\n"))));
+      m.addItem((i) => i.setTitle(tr77("\u53D6\u6D88\u591A\u9009", "Clear selection")).onClick(() => {
+        this.chosen.clear();
+        this.highlight();
+      }));
+      this.p.trashItem(m, files);
+      m.showAtMouseEvent(e);
+    };
+    row.onclick = async (e) => {
+
+      if (top && folder) {
+        if (Date.now() < (this.blockClick || 0)) return;
+        this.select(f);
+        this.left.querySelector(".fm77-top.is-active")?.focus({preventScroll:true});
+        return;
+      }
+      if (folder) {
+        if (this.query) {
+          this.locateFolder(f);
+          return;
+        }
+        if (this.s.single && !this.bulk) this.opened = openPath(this.opened.has(f) ? f.parent : f, this.root);
+        else if (this.opened.has(f)) {
+          for (const child of this.opened) if (child === f || child.path.startsWith(f.path + "/")) this.opened.delete(child);
+          if (!this.opened.size) this.bulk = false;
+        } else this.opened.add(f);
+        this.render77();
+        this.focusEntry(f);
+        this.list.querySelector(":focus")?.scrollIntoView({ block: "nearest" });
+        return;
+      }
+      if (e.shiftKey || e.altKey) {
+        const visible = Array.from((top ? this.left : this.list).querySelectorAll(".fm77-file"), (r) => r.entry);
+        const a = visible.indexOf(this.anchor), b = visible.indexOf(f);
+        if (a < 0) this.chosen.clear();
+        if (e.shiftKey && a >= 0) this.chosen = new Set(visible.slice(Math.min(a, b), Math.max(a, b) + 1));
+        else {
+          if (this.chosen.has(f)) this.chosen.delete(f);
+          else this.chosen.add(f);
+          this.anchor = f;
+        }
+        this.highlight();
+        return;
+      }
+      this.leftFile = top ? f : null;
+      this.chosen.clear();
+      this.anchor = f;
+      this.highlight();
+      try {
+        await this.p.openEntry(f, e.ctrlKey || e.metaKey);
+      } catch {
+        new Notice(tr77("\u65E0\u6CD5\u6253\u5F00\u6587\u4EF6\uFF0C\u53EF\u901A\u8FC7\u53F3\u952E\u5728\u7CFB\u7EDF\u4E2D\u663E\u793A", "Could not open the file. Right-click to reveal it in the system file manager."));
+      }
+    };
+    row.onkeydown = (e) => {
+      if (e.key === "Escape") {
+        this.chosen.clear();
+        this.highlight();
+        return;
+      }
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        row.click();
+        return;
+      }
+      if (manual && e.altKey && ["ArrowDown","ArrowUp"].includes(e.key)) {
+        e.preventDefault();e.stopPropagation();
+        const next=e.key==="ArrowDown",items=this.ordered77(f.parent,f.parent.children.filter(x=>!x.name.startsWith(".")));
+        const sibling=items[items.indexOf(f)+(next?1:-1)];
+        if(sibling)this.move77(f,sibling,next);
+        return;
+      }
+      if (e.key === "F2" && !f.isRoot?.()) {
+        e.preventDefault();
+        this.p.editName(f, "rename");
+        return;
+      }
+      if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+        e.preventDefault();
+        const all = Array.from((top ? this.left : this.list).querySelectorAll(".fm77-row"));
+        all[all.indexOf(row) + (e.key === "ArrowUp" ? -1 : 1)]?.focus();
+      }
+      if (folder && !top && (e.key === "ArrowRight" && !active || e.key === "ArrowLeft" && active)) {
+        e.preventDefault();
+        row.click();
+      }
+    };
+    if (!top || !folder) {
+      row.draggable = true;
+      row.ondragstart = (e) => this.startDrag77(e,f);
+    }
+    return row;
+  }
+  focusEntry(f) {
+    Array.from(this.list.querySelectorAll(".fm77-row")).find((r) => r.entry === f)?.focus({ preventScroll: true });
+  }
+  locateFolder(f) {
+    this.bulk = false;
+    if (this.s.single) this.opened.clear();
+    this.flat = false;
+    this.target = f;
+    for (let p = f; p && p !== this.root; p = p.parent) this.opened.add(p);
+    this.searchBox(false);
+    this.target = null;
+    this.focusEntry(f);
+    this.list.querySelector(":focus")?.scrollIntoView({ block: "nearest" });
+  }
+  render77() {
+    if (!this.list) return;
+    this.chosen.clear();
+    const host = this.contentEl, base = this.app.vault.getRoot();
+    host.style.setProperty("--fm77-w", this.p.leftPx77 ? this.p.leftPx77+"px" : this.s.width+"%");
+    host.style.setProperty("--fm77-h", this.s.height + "px");
+    if (!this.bulk && this.s.single && this.opened.size) {
+      let first = [...this.opened][0];
+      if (!first?.parent) {
+        this.opened.clear();
+      } else this.opened = openPath(first, this.root);
+    }
+    host.toggleClass("fm77-lines", this.s.lines);
+    const y = this.list.scrollTop, x = this.left.scrollTop;
+    this.left.empty();
+    this.list.empty();
+    const tops = this.notebooks();
+    if (!tops.includes(this.root)) this.root = tops[0] || base;
+    const files = this.s.showFiles ? base.children.filter((f) => !dir(f) && !f.name.startsWith(".")).sort((a, b) => compare(this.s, a, b)) : [];
+    const groups = this.s.filesFirst ? [files, tops] : [tops, files];
+    for (const f of groups[0]) this.row(this.left, f, 0, true);
+    if (files.length && tops.length) this.left.createDiv("fm77-divider");
+    for (const f of groups[1]) this.row(this.left, f, 0, true);
+    const close = this.flat || this.opened.size;
+    const rule=this.sortRule77();
+    const manual=rule.by==="manual";
+    const detail=manual?(this.query||this.flat?tr77("搜索与递归列表按名称显示","Flat results use name order"):tr77("直接拖动同级项目排序","Drag rows to reorder")):(rule.desc?tr77("降序","Descending"):tr77("升序","Ascending"));
+    this.sortButton77.setAttribute("aria-label",tr77("排序","Sort")+" · "+this.sortLabels77()[rule.by][0]+" · "+detail);
+    setIcon(this.sortButton77,manual?"arrow-up-down":rule.desc?"arrow-down-wide-narrow":"arrow-up-narrow-wide");
+    setIcon(this.fold, close ? "chevrons-down-up" : "chevrons-up-down");
+    this.fold.setAttribute("aria-label", close ? tr77("\u5168\u90E8\u6536\u8D77", "Collapse all") : tr77("\u5168\u90E8\u5C55\u5F00", "Expand all"));
+    if (this.root === base) {
+      this.list.createDiv({ cls: "fm77-empty", text: tr77("\u5728\u5DE6\u680F\u53F3\u952E\u65B0\u5EFA\u6587\u4EF6\u5939", "Right-click on the left to create a folder") });
+      return;
+    }
+    const flat = this.query || this.flat;
+    let found = [];
+    if (flat) {
+      const stack = [this.root];
+      while (stack.length) {
+        const parent = stack.pop();
+        for (const f of parent.children) {
+          if (f.name.startsWith(".")) continue;
+          if (dir(f)) stack.push(f);
+          if (this.query ? f.path.slice(this.root.isRoot() ? 0 : this.root.path.length + 1).toLowerCase().includes(this.query) : !dir(f)) found.push(f);
+        }
+      }
+    }
+    const draw = (folder, parent, depth) => {
+      const entries = this.ordered77(folder,flat ? found : folder.children.filter(f=>!f.name.startsWith(".")),flat);
+      if (!entries.length) parent.createDiv({ cls: "fm77-empty", text: flat ? tr77("\u6CA1\u6709\u5339\u914D\u7684\u9879\u76EE", "No matches") : tr77("\u7A7A\u6587\u4EF6\u5939", "Empty folder") });
+      const key = flat ? "flat" : folder;
+      let limit = this.pages.get(key) || 80;
+      const reveal=this.target || this.focusAfter77;
+      if (reveal) {
+        const idx = entries.findIndex((f) => f === reveal || reveal.path.startsWith(f.path + "/"));
+        if (idx >= limit) {
+          limit = idx + 1;
+          this.pages.set(key, limit);
+        }
+      }
+      let previous;
+      for (const f of entries.slice(0, limit)) {
+        if ((!manual || flat) && previous && dir(previous) !== dir(f)) parent.createDiv({ cls: "fm77-divider", attr: { role: "separator" } });
+        previous = f;
+        this.row(parent, f, depth);
+        if (!flat && dir(f) && this.opened.has(f)) {
+          const branch=parent.createDiv("fm77-branch");
+          branch.folder77=f;
+          draw(f,branch,depth+1);
+        }
+      }
+      if (entries.length > limit) parent.createEl("button", { cls: "fm77-more", text: tr77("\u7EE7\u7EED\u663E\u793A \xB7 \u8FD8\u6709 ", "Show more \xB7 ") + (entries.length - limit) + tr77(" \u9879", " remaining") }).onclick = () => {
+        this.pages.set(key, limit + 80);
+        this.render77();
+      };
+    };
+    draw(this.root, this.list, 0);
+    this.highlight();
+    this.list.scrollTop = y;
+    this.left.scrollTop = x;
+  }
+};
+var bundledIcons = require("./bundledIcons.json");
+function makeLibrary() {
+  const base = bundledIcons.fileExplorer;
+
+  const svgs = /* @__PURE__ */ new Map();
+  for (const i of bundledIcons.customIconLib.svg) {
+    if (typeof i?.content === "string" && i.content.length <= 2 * 1024 * 1024 && i.content.includes("<svg") && !/<!DOCTYPE[^>]*\[/i.test(i.content)) svgs.set(i.id, i.content);
+  }
+  const colorOf = (v) => /^#[0-9a-f]{3,8}$/i.test(v) ? v : "";
+  const compile = (i) => {
+    if (typeof i?.icon !== "string" || !i.icon) return;
+    const color = colorOf(i.color);
+    if (i.type === "lucide") return { icon: i.icon, color };
+    const svg = svgs.get(i.icon);
+    if (!svg) return;
+    let encoded;
+    try { encoded = encodeURIComponent(svg.replace(/currentColor/g, color || "#858b94")); } catch { return; }
+    return { icon: i.icon, bg: 'url("data:image/svg+xml,' + encoded + '")' };
+  };
+  const file = compile(base.fileDefault) || { icon: "file" };
+  const folder = compile(base.folderDefault) || { icon: "lucide-folder" };
+  const rules = /* @__PURE__ */ new Map();
+  const add = (entries) => {
+    for (const [ext, i] of Object.entries(entries)) {
+      const item = compile(i);
+      if (item) rules.set(ext.toLowerCase().replace(/^\./, ""), item);
+    }
+  };
+  add(base.extensions);
+  for (const ext of ["cfg", "ini", "rsc"]) rules.set(ext, rules.get("conf"));
+  rules.set("sql", { icon: "database", color: "#397bb0" });
+  rules.set("pcap", { icon: "activity", color: "#218b83" });
+  rules.set("pcapng", rules.get("pcap"));
+  add(base.extensions);
+  return { resolve(f) {
+    if (dir(f)) return folder;
+    const name = f.name.toLowerCase();
+    for (let i = name.indexOf("."); i >= 0; i = name.indexOf(".", i + 1)) {
+      const item = rules.get(name.slice(i + 1));
+      if (item) return item;
+    }
+    return file;
+  } };
+}
+var stock = require("./stock.json");
+var tags = require("./tags.json");
+module.exports = Manager;
+
+const folderRules77 = new Map();
+function cleanName77(name) {
+  return name.normalize("NFKC").replace(/([a-z])([A-Z])/g, "$1 $2")
+    .replace(/([A-Z])([A-Z][a-z])/g, "$1 $2").toLowerCase()
+    .replace(/[^\p{L}\p{N}+#]+/gu, " ").replace(/^[\d #]+/,"").trim();
+}
+function initRules77() {
+  for (const line of `@inbox 收件箱 收集箱 收纳箱 收件匣 收集箱子 收集 临时收集 待整理 稍后处理 捕获 inbox capture captures incoming unsorted unfiled triage quick_capture 收件夾 收集處 暫存區 待分类 速记 随手记 灵感收集 quick_notes quicknotes dropbox captures_box inboxes 待处理事项 未分类 未歸類 uncategorized miscellaneous_inbox
+@folder-clock 临时 临時 暂存 中转 临时文件 temp temporary tmp scratch scratchpad staging
+@archive 归档 歸檔 存档 封存 历史记录 旧资料 档案 archives archive archived attic storage old completed done 冷藏 旧档 归档区 归档文件 旧笔记 过期资料 过期 archived_notes old_notes
+@folder-star 项目 專案 专案 項目 工程 项目管理 projects project efforts effort initiatives 在做 进行中 專案管理 個人專案 active_projects side_projects in_progress
+layers 领域 領域 责任区 areas area domains responsibilities
+@bookshelf 资源 資源 资料 資料 参考资料 参考文献 参考 素材库 资料库 馆藏 resources resource references reference sources source library libraries materials
+map 地图 地圖 知识地图 知识图谱 内容地图 导航 索引 目录 目錄 atlas maps map index indexes moc mocs map_of_content maps_of_content navigation 主页索引 总目录 知识导航 導航 主頁 地圖集 目次 入口 索引页 content_maps toc table_of_contents home_page
+compass 首页 主页 仪表盘 工作台 开始 指南 总览 home dashboard dashboards start_here overview hub compass
+calendar 日历 日曆 行事历 周期笔记 时间轴 calendar calendars periodic periodic_notes timeline
+calendar-days 日记 日誌 日志本 日記 每日 每天 日常 日报 日課 每日笔记 daily daily_notes dailies journal journals diary diaries 日誌筆記 每日日记 每日筆記 每日记录 每日一记 daily_journal dailylogs daily_log daily_note journal_entries
+calendar-range 周记 周报 每周 周計劃 周计划 周回顾 週記 周刊 weekly week weeks weekly_notes weeklies
+calendar-clock 月记 月报 每月 年度 年报 季度 复盘 回顾 monthly month months quarterly yearly annual reviews review retrospectives
+layout-template 模板 模版 範本 范本 樣板 templates template templater boilerplate snippets
+paperclip 附件 附檔 附属文件 附加文件 attachments attachment attach embeds
+package 素材 资产 資產 资源文件 assets asset media 媒体 多媒体 媒體 multimedia
+files 文档 文件 文檔 文書 docs documents document documentation files
+@notebook 个人笔记 笔记 筆記 笔记本 記錄 记录 随笔 notes note notebook notebooks personal_notes memos memo
+brain 知识库 知識庫 第二大脑 知识管理 知识 卡片盒 卡片笔记 永久笔记 原子笔记 knowledge knowledge_base second_brain pkm zettelkasten zettel permanent_notes evergreen evergreen_notes atomic_notes concepts 常青笔记 常青树 永久卡片 知識管理 卡片 卡片盒笔记法 知识卡片 学习卡片 zettels zettelkasten_notes evergreen_note smart_notes slip_box
+lightbulb 灵感 靈感 想法 点子 创意 闪念 闪念笔记 思考 随想 inspiration ideas idea thoughts fleeting fleeting_notes brainstorm brainstorming 随手 随感 随想录 灵感库 闪念卡片 quick_ideas sparks brainstorms
+list-todo 任务 任務 待办 待辦 清单 事项 行动 待处理 tasks task todo todos to_do to_dos actions gtd next_actions checklist
+target 目标 目標 计划 計畫 规划 习惯 进度 goals goal plans planning plan roadmap habits trackers okr
+clock 时间 时间管理 日程 安排 预约 time schedule agenda events appointments
+star 收藏 收藏夹 我的最爱 重要 置顶 favorites favourites starred pinned important
+bookmark 书签 書籤 链接 網址 网址 剪藏 网摘 稍后阅读 bookmarks links urls clippings clips web_clipper read_later readwise
+tags 标签 標籤 分类 分类法 主题 tags tag categories topics taxonomy
+@briefcase 工作 职场 職場 公司 事业 办公 商务 work job jobs career office business company professional
+users 团队 团队协作 人物 人脉 联系人 同事 客户 客户管理 people persons contacts clients customers team teams crm
+messages-square 会议 會議 会议记录 会议纪要 沟通 讨论 meetings meeting minutes meeting_notes standup discussions
+user 个人 私人 生活 生活记录 个人生活 关于我 personal private life me self about
+house 家庭 家人 家居 住房 家务 family household housing
+wallet 财务 財務 理财 账本 记账 预算 开销 finance finances money budget budgeting accounting expenses
+chart-line 投资 股票 基金 市场 交易 investing investments stocks trading markets
+heart 健康 医疗 醫療 心理 冥想 health wellness medical medicine mental_health meditation
+dumbbell 运动 训练 健身 跑步 体育 fitness gym exercise sports workout training running
+plane 旅行 旅游 旅遊 出行 游记 行程 travel travels trips trip vacation
+utensils 食谱 食譜 菜谱 烹饪 美食 饮食 recipes recipe cooking food meals
+shopping-cart 购物 采购 心愿单 shopping wishlist purchases
+gamepad-2 游戏 遊戲 娱乐 兴趣 爱好 games gaming hobbies entertainment
+@school 学校 校园 大学 研究生 考研 学业 學校 教育 高中 留学 学术 school university college campus education postgraduate academic academia
+@book-open-page-variant 学习 學習 自学 学习笔记 课堂 课程 课程笔记 教程 学习资料 learn learning study studies courses course classes lectures tutorials lessons coursework 学習 學習筆記 学习记录 课堂笔记 学習記録 知识学习 study_notes
+book-open 阅读 閱讀 读书 讀書 书籍 图书 書籍 书库 读书笔记 书摘 电子书 文学 books book reading reading_list bookshelf ebooks literature literature_notes book_notes kindle 文獻筆記 读后感 读书摘录 书单 阅读清单 阅读笔记 讀書筆記 literature_note reading_notes book_summaries
+flask-conical 研究 实验 研究资料 实验室 科研 课题 research experiments lab labs science
+scroll-text 论文 論文 文献 期刊 引用 毕业论文 papers paper thesis dissertation journals_academic citations bibliography zotero
+clipboard-list 作业 练习 考试 习题 题库 备考 证书 认证 homework assignments exams exam exercises quizzes tests certifications
+languages 英语 外语 语言 日语 词汇 单词 翻译 語言 english languages language vocabulary japanese translation words
+calculator 数学 數學 公式 统计 物理 math maths mathematics statistics physics formulas
+globe 历史 歷史 地理 世界 history geography world
+pen-line 写作 寫作 创作 草稿 文章 博客 小说 出版 输出 写作素材 writing drafts draft articles blog blogging posts novels stories publishing outputs manuscript
+quote 摘录 语录 引用语 金句 摘抄 quotes highlights excerpts
+image 图片 圖片 照片 图像 摄影 截图 相册 images image pictures photos photography screenshots gallery
+music 音乐 音頻 音频 录音 播客 music audio recordings podcasts podcast songs
+video 视频 影片 電影 电影 視頻 videos video movies films youtube
+palette 设计 設計 美术 艺术 绘画 插画 design art drawings drawing sketch sketches graphics figma
+layout-dashboard 白板 画布 看板 canvas canvases kanban boards
+workflow 流程图 思维导图 架构图 图表 diagrams mindmap mind_map mindmaps xmind flowcharts
+@lan 网络 網路 網絡 网络技术 计算机网络 数通 路由 交换 网络工程 network networks networking datacom cisco huawei tcp_ip ccna ccnp ccie 網路技術 网络配置 网络设备 网络笔记 网络基础 通信 通訊 network_engineering network_notes wlan lan wan
+@cloud 云计算 云端 云服务 云平台 雲端 cloud clouds aws azure gcp cloud_computing 云 云服务平台 雲計算 阿里云 华为云 腾讯云 cloud_notes
+database 数据库 資料庫 数据仓库 数据存储 database databases db sql mysql postgresql postgres sqlite mongodb redis oracle nosql 数据库笔记 数据庫 數據庫 mariadb sql_server nosql_databases
+@code-tags 编程 編程 程序设计 代码 代碼 開發 开发 软件开发 脚本 前端 后端 算法 数据结构 源码 C语言 coding programming development dev code scripts python javascript typescript java golang php rust swift kotlin cpp c++ c# c_code frontend backend algorithms leetcode html css C代码 C語言 C++代码 程式設計 程式碼 代码片段 编程语言 软件工程 開發筆記 程序 coding_notes code_snippets web_development csharp dotnet js ts react vue nodejs
+@console 命令行 终端 运维 自动化 命令 配置文件 terminal shell bash powershell cli linux unix devops automation ansible
+@server 服务器 伺服器 主机 容器 部署 基础设施 server servers infrastructure docker kubernetes k8s homelab
+shield 网络安全 信息安全 安全 防火墙 加密 隐私 security cybersecurity cyber_security firewall privacy vpn
+@monitor 电脑 计算机 系统 硬件 软件 技术 科技 computers computer software hardware tech technology windows macos android ios
+bot 人工智能 人工智慧 机器学习 深度学习 大模型 提示词 ai artificial_intelligence machine_learning deep_learning llm llms gpt chatgpt prompts prompt
+chart-column 数据分析 数据科学 数据 数据集 可视化 data data_science analytics datasets analysis
+git-branch 版本控制 仓库 代码库 git github gitlab repositories repos
+settings 设置 設置 配置 插件 管理 元数据 系统管理 settings config configuration plugins meta metadata admin system obsidian maintenance
+wrench 工具 工具箱 工具集 实用工具 tools utilities toolbox toolkit utils
+file-text 日志 日誌文件 运行日志 记录文件 logs log reports report 报告 PDF文档 PDF文件 文本 txt pdf pdfs markdown
+hard-drive 备份 備份 同步 backup backups sync
+trash-2 回收站 垃圾箱 已删除 trash recycle_bin deleted
+boxes 杂项 杂物 其它 其他 其他资料 misc miscellaneous others other random
+notebook-pen 文献笔记 项目笔记 会议笔记 课程记录 研讨 seminar seminars
+circle-check 已完成 完成 完结 finished closed
+file-box 文件库 附属档案 资料夹 压缩包 packages downloads download 下载 下載
+`.trim().split("\n")) {
+    const [id,...aliases] = line.split(/\s+/);
+    const path = id.startsWith("@") ? "77-mdi/"+id.slice(1)+".svg" : "77-smart/"+id+".svg";
+    if (!id.startsWith("@")) {
+      Object.defineProperty(stock,path,{enumerable:true,get() {
+        const icon = getIcon(id);
+        if (!icon) return stock["77-mdi/folder-open.svg"];
+        icon.setAttribute("xmlns","http://www.w3.org/2000/svg");
+        icon.setAttribute("stroke","#5386bb");
+        return icon.outerHTML;
+      }});
+    }
+    tags[path] = (tags[path] || "")+" "+aliases.join(" ");
+    for (const a of aliases) folderRules77.set(cleanName77(a),path);
+  }
+  for (const [name,path] of Object.entries(recommended)) folderRules77.set(name,path);
+}
+function suggest77(name) {
+  const key = cleanName77(name);
+  if (folderRules77.has(key)) return folderRules77.get(key);
+  let best = "77-mdi/folder-open.svg", score = 0;
+  // Match complete Latin words and phrases, or the longest Chinese keyword.
+  const words = key.match(/[\p{Script=Han}]+|[a-z0-9+#]+/gu) || [];
+  function consider(token) {
+    const path = folderRules77.get(token);
+    if (!path) return;
+    const weight = /^(notes?|笔记|筆記|记录|files?|文件|个人|personal|资料|学习|study|文档|my|工作|work)$/.test(token) ? 1 : token.length+2;
+    if (weight > score) { score=weight; best=path; }
+  }
+  for (let i=0;i<words.length;i++) {
+    const word=words[i];
+    if (/\p{Script=Han}/u.test(word)) {
+      for (let j=0;j<word.length;j++)
+        for (let n=2;n<=Math.min(8,word.length-j);n++) consider(word.slice(j,j+n));
+    } else {
+      for (let n=1;n<=Math.min(3,words.length-i);n++) consider(words.slice(i,i+n).join(" "));
+    }
+  }
+  return best;
+}
+initRules77();
+
+// Independent compressed SVGs. Only inflate requested icons, then reuse svgCache.
+function registerPack77(pack) {
+  for (const path of Object.keys(pack)) {
+    Object.defineProperty(stock, path, {enumerable:true, get() {
+      return require("zlib").inflateRawSync(Buffer.from(pack[path], "base64")).toString("utf8");
+    }});
+  }
+}
+registerPack77(require("./packed-icons.json"));

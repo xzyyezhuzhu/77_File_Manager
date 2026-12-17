@@ -1,0 +1,18 @@
+{
+  "dependencies": {
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.3",
+    "esbuild": "^0.28.2",
+    "jsonc-parser": "^3.3.1",
+    "vscode-oniguruma": "^2.0.1",
+    "vscode-textmate": "^9.4.1"
+  },
+  "name": "77-file-manager",
+  "version": "1.0.3",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "build": "node build.cjs"
+  }
+}
