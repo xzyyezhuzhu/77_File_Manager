@@ -18,12 +18,12 @@ In **Settings → Community plugins → Browse**, search for **77 File Manager**
 
 ## 1.0.5 development build
 
-Open **Guide and demos** in settings for five offline animations. Turn off **Replace built-in explorer** to restore the original tab.
+Open **Guide and demos** in settings for four offline animations. Expand a topic to collapse the previous one.
 
-- Click to reuse a tab. Double-click for a new tab or enable separate windows. External apps control their own windows.
-- Select a breadcrumb to return to a folder. Expanded folders stay visible while scrolling.
+- Click to switch files immediately. Double-click to open a new tab. External apps control their own windows.
+- Click a filename in the header to locate it, or a path segment to jump to its folder. Expanded folders stay visible while scrolling.
 - Choose Auto, plain text or a persistent language in the text editor. Use `vrp`, `cisco` or `network` in Markdown fences.
-- Focus the list and press Cmd+Backspace or Ctrl+Delete to confirm moving items to the vault's `.trash/`. Cmd/Ctrl+Z undoes deletions, moves, renames and manual reorders. Up to 30 groups are kept per session. Move conflicts aside before retrying. After reload, recover files manually from `.trash/`.
+- Focus the list and press Cmd+Backspace or Ctrl+Delete. Use arrow keys and Enter to confirm, or Esc to cancel. Files go to system trash. Cmd/Ctrl+Z can restore small files from memory within this session, leaving the original in system trash. Restore folders or batches over 16 MiB from system trash. History is limited to 30 groups and 16 MiB of file contents.
 
 ## Organize a vault
 

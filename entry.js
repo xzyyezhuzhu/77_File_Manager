@@ -31,7 +31,7 @@ var { EditorState, Compartment } = require("@codemirror/state");
 var { history, historyKeymap, defaultKeymap, indentWithTab } = require("@codemirror/commands");
 var tm = require("vscode-textmate");
 var onig = require("vscode-oniguruma");
-var scopes = require("./scopes.json");
+var scopes = require("./scopes.json").concat(["net.address","net.action","net.protocol","net.success"]);
 var marks = new Map(scopes.map((s, i) => [s, Decoration.mark({ class: "vrp77-" + i })]));
 async function grammar77() {
   const bytes = require("vscode-oniguruma/release/onig.wasm");
@@ -454,7 +454,7 @@ function confirmExternal77(owner, file) {
 }
 var iconKey = (f) => dir(f) ? "folder" : "ext:" + fileType(f);
 var iconLabel = (f) => dir(f) ? tr77("\u5168\u90E8\u4E8C\u7EA7\u53CA\u4EE5\u4E0B\u6587\u4EF6\u5939", "All nested folders") : f.extension ? tr77("\u6240\u6709 .", "All .") + fileType(f) + tr77(" \u6587\u4EF6", " files") : tr77("\u5168\u90E8\u65E0\u540E\u7F00\u6587\u4EF6", "All files without an extension");
-var defaults = { replace77:true, sticky77:true, window77:false, lang77:'auto', transferNotice77: true, tabIcons77: true, locale77: "zh", external77: true, vrp77: true, typeIcons: {}, textEnabled: true, autoSave77: true, wrap77: true, textExt: "txt json jsonl xml xsd yaml yml log conf cfg ini vrp py c h cpp hpp java js ts sh cisco ios network", mode: "custom", customMap: {}, single: true, showFiles: true, colors: {}, order: [], width: 40, height: 34, icons: true, suffix: true, typed: true, filesFirst: true, marks: true, lines: true, code: true, follow: false, macMin: true, winMin: false };
+var defaults = { sticky77:true, lang77:'auto', transferNotice77: true, tabIcons77: true, locale77: "zh", external77: true, vrp77: true, typeIcons: {}, textEnabled: true, autoSave77: true, wrap77: true, textExt: "txt json jsonl xml xsd yaml yml log conf cfg ini vrp py c h cpp hpp java js ts sh cisco ios network", mode: "custom", customMap: {}, single: true, showFiles: true, colors: {}, order: [], width: 40, height: 34, icons: true, suffix: true, typed: true, filesFirst: true, marks: true, lines: true, code: true, follow: false, macMin: true, winMin: false };
 var cmp = new Intl.Collator("zh-CN", { numeric: true, sensitivity: "base" }).compare;
 var dir = (f) => f instanceof TFolder;
 function compare(s, a, b) {
@@ -486,59 +486,50 @@ var Manager = class extends Plugin {
       return g;
     }).catch(err=>{console.error(err);new Notice(tr77("VRP 高亮加载失败","VRP highlighting unavailable"));return null});
   }
-  syncExplorer77(){
-    const w=this.app.workspace;
-    const own=w.getLeavesOfType(ID).find(l=>l.getRoot()===w.leftSplit);
-    const enabled=this.s.replace77&&!!own;
-    for(const l of w.getLeavesOfType("file-explorer")){
-      l.tabHeaderEl?.toggleClass("fm77-hide-native",enabled&&l.getRoot()===w.leftSplit);
-    }
-    for(const l of w.getLeavesOfType(ID))l.tabHeaderEl?.toggleClass("fm77-compact",enabled&&l===own);
-    if(enabled && !w.leftSplit.collapsed && w.getLeavesOfType("file-explorer").some(l=>l.getRoot()===w.leftSplit&&l.tabHeaderEl?.classList.contains("is-active"))){
-      w.revealLeaf(own);
-    }
-  }
   setupNavigation77(){
     const w=this.app.workspace;
-    let frame=0,disposed=false;
-    const queue=()=>{if(!frame&&!disposed)frame=requestAnimationFrame(()=>{frame=0;this.syncExplorer77()})};
-    this.registerEvent(w.on("layout-change",queue));
-    this.register(()=>{disposed=true;cancelAnimationFrame(frame);
-      document.querySelectorAll(".fm77-hide-native,.fm77-compact").forEach(el=>el.classList.remove("fm77-hide-native","fm77-compact"));
-    });
     this.registerDomEvent(document,"click",e=>{
-      if(!this.s.replace77||e.button!==0||e.metaKey||e.ctrlKey||e.altKey||e.shiftKey)return;
-      const crumb=e.target.closest?.(".view-header-breadcrumb");
-      if(!crumb)return;
+      if(e.button!==0||e.metaKey||e.ctrlKey||e.altKey||e.shiftKey||e.detail>1)return;
+      const target=e.target.closest?.(".view-header-breadcrumb, .view-header-title");
+      if(!target||!target.closest(".view-header"))return;
       let file;
-      w.iterateAllLeaves(l=>{if(l.view.containerEl.contains(crumb))file=l.view.file});
+      w.iterateAllLeaves(l=>{if(l.view.containerEl.contains(target)&&l.view.file)file=l.view.file});
       if(!file)return;
-      const parents=[];
-      for(let f=file.parent;f&&!f.isRoot();f=f.parent)parents.unshift(f);
-      const crumbs=[...crumb.parentElement.querySelectorAll(".view-header-breadcrumb")];
-      const f=parents[parents.length-crumbs.length+crumbs.indexOf(crumb)];
-      if(!f||f.name!==crumb.textContent.trim())return;
-      e.preventDefault();e.stopImmediatePropagation();
-      this.openView().then(v=>v.jump77(f));
-    },true);
-    w.onLayoutReady(async()=>{
-      if(disposed||!this.s.replace77)return;
-      if(!w.getLeavesOfType(ID).length){
-        const leaf=w.getLeftLeaf(false);
-        await leaf?.setViewState({type:ID,active:!w.leftSplit.collapsed});
+      let folder=null;
+      if(target.matches(".view-header-breadcrumb")){
+        const parents=[];
+        for(let f=file.parent;f&&!f.isRoot();f=f.parent)parents.unshift(f);
+        const crumbs=[...target.closest(".view-header").querySelectorAll(".view-header-breadcrumb")];
+        folder=parents[parents.length-crumbs.length+crumbs.indexOf(target)];
+        if(!folder||folder.name!==target.textContent.trim())return;
       }
-      queue();
-    });
+      e.preventDefault();e.stopImmediatePropagation();
+      this.openView().then(view=>{
+        if(folder)return view.jump77(folder);
+        view.chosen.clear();
+        view.locate(file);
+        view.highlight(file);
+        const row=[...view.contentEl.querySelectorAll(".fm77-file.is-active")].find(r=>r.entry===file);
+        row?.scrollIntoView({block:"center"});
+        row?.focus({preventScroll:true});
+      }).catch(err=>new Notice(err.message));
+    },true);
   }
   remember77(batch){
     if(!batch.length)return;
     this.undoStack77.push(batch);
+    const total=()=>this.undoStack77.reduce((sum,group)=>sum+group.reduce((n,o)=>n+(o.bytes?.byteLength||0),0),0);
+    while(total()>16*1024*1024)this.undoStack77.shift();
     if(this.undoStack77.length>30)this.undoStack77.shift();
   }
   async undo77(){
     if(this.busy77)return;
     const batch=this.undoStack77.at(-1);
     if(!batch)return new Notice(tr77("暂无可撤销的文件操作","No file operation to undo"));
+    if(batch[0].systemOnly){
+      this.undoStack77.pop();
+      return new Notice(tr77("请从系统回收站还原该项目","Restore this item from system trash"));
+    }
     const {vault,fileManager}=this.app,a=vault.adapter;
     this.busy77=true;
     try{
@@ -548,9 +539,8 @@ var Manager = class extends Plugin {
           await op.restore();
         }else{
           if(vault.getAbstractFileByPath(op.to)||await a.exists(op.to))throw Error(tr77("已存在同名项目，未覆盖：","Name already in use: ")+op.to);
-          if(op.trash){
-            if(!await a.exists(op.from))throw Error(tr77("回收站项目已移走","Trash entry is missing"));
-            await a.rename(op.from,op.to);
+          if(op.bytes){
+            await vault.createBinary(op.to,op.bytes,{mtime:op.mtime,ctime:op.ctime});
           }else{
             if(vault.getAbstractFileByPath(op.from)!==op.f)throw Error(tr77("文件已变更","File changed"));
             await fileManager.renameFile(op.f,op.to);
@@ -567,14 +557,23 @@ var Manager = class extends Plugin {
     const {vault}=this.app,a=vault.adapter,batch=[];
     this.busy77=true;
     try{
-      if(!await a.exists(".trash"))await a.mkdir(".trash");
+      const fail=tr77("系统回收站不可用，已停止删除","System trash unavailable. Deletion stopped.");
+      if(typeof a.trashSystem!=="function")throw Error(fail);
+      // Never fall back to permanent deletion or vault-local trash.
+      const snapshot=items.every(({f})=>!dir(f))&&items.reduce((n,{f})=>n+f.stat.size,0)<=16*1024*1024;
       for(const {f,path} of items){
-        if(!f||f===vault.getRoot()||!path||path.startsWith(".")||path!==f.path||vault.getAbstractFileByPath(path)!==f)throw Error(tr77("目标已变化，请重新选择","Selection changed"));
-        const dest=".trash/77-"+crypto.randomUUID()+"-"+f.name;
-        if(await a.exists(dest))throw Error("Trash collision");
-        if(f.path!==path||vault.getAbstractFileByPath(path)!==f)throw Error(tr77("目标已变化","Selection changed"));
-        await a.rename(path,dest);
-        batch.push({from:dest,to:path,trash:true});
+        const check=()=>{
+          if(!f||f===vault.getRoot()||!path||path.startsWith(".")||path!==f.path||vault.getAbstractFileByPath(path)!==f)
+            throw Error(tr77("目标已变化，请重新选择","Selection changed"));
+        };
+        check();
+        const stat=f.stat&&{...f.stat};
+        const bytes=snapshot?await vault.readBinary(f):null;
+        check();
+        if(snapshot&&(f.stat.mtime!==stat.mtime||bytes.byteLength!==stat.size))throw Error(tr77("文件已改变，请重试","File changed. Retry."));
+        if(!await a.trashSystem(path))throw Error(fail);
+        if(bytes)batch.push({bytes,to:path,mtime:stat.mtime,ctime:stat.ctime});
+        else if(!batch.length)batch.push({systemOnly:true});
       }
     }finally{
       this.remember77(batch);
@@ -585,6 +584,8 @@ var Manager = class extends Plugin {
   async onload() {
     const stored = await this.loadData();
     this.s = { ...defaults, ...stored, typeIcons: { ...stored?.typeIcons } };
+    delete this.s.replace77;
+    delete this.s.window77;
     english77 = this.s.locale77 === "en";
     if(!["auto","plain",...Object.keys(syntax.labels)].includes(this.s.lang77))this.s.lang77="auto";
     if (typeof this.s.textExt !== "string") this.s.textExt = defaults.textExt;
@@ -718,6 +719,7 @@ var Manager = class extends Plugin {
     this.app.workspace.onLayoutReady(async () => {
       this.warmIcons77();
       if (!stored && this.app.plugins.getPlugin(this.manifest.id)) {
+        await this.openView();
         await this.saveData(this.s);
       }
     });
@@ -805,11 +807,11 @@ var Manager = class extends Plugin {
       } catch {
       }
       if (external) return this.externalOpen77(f);
-      return w.getLeaf(newTab==="window"?"window":newTab ? "tab" : false).openFile(f);
+      return w.getLeaf(newTab ? "tab" : false).openFile(f);
     }
-    const existing = w.getLeavesOfType(TEXT_ID).find((l) => l.getViewState().state?.file === f.path);
-    if (!newTab && existing===w.getMostRecentLeaf())return w.revealLeaf(existing);
-    const leaf = w.getLeaf(newTab==="window"?"window":newTab ? "tab" : false);
+    const existing=w.getMostRecentLeaf();
+    if (!newTab && existing?.view?.file===f&&existing.view.getViewType()===TEXT_ID)return;
+    const leaf = w.getLeaf(newTab ? "tab" : false);
     await leaf.setViewState({ type: TEXT_ID, state: { file: f.path }, active: true });
     await w.revealLeaf(leaf);
     leaf.view.area77?.focus();
@@ -829,7 +831,6 @@ var Manager = class extends Plugin {
     return leaf.view;
   }
   changed() {
-    this.syncExplorer77();
     if (english77 !== (this.s.locale77 === "en")) {
       english77 = this.s.locale77 === "en";
       for (const update of this.labels77) update();
@@ -1347,9 +1348,8 @@ var Manager = class extends Plugin {
     const items = entries.map((f) => ({ f, path: f.path }));
     if (!items.length || items.some(({ f }) => f === vault.getRoot())) return;
     const modal = new Modal(this.app);
-    modal.titleEl.setText(tr77("\u79FB\u5230\u56DE\u6536\u7AD9\uFF1F", "Move to trash?"));
+    modal.titleEl.setText(tr77("移到系统回收站？","Move to system trash?"));
     modal.contentEl.createEl("p", { text: items.length === 1 ? tr77("\u5C06\u5220\u9664\u300C", "Delete \u201C") + items[0].path + tr77("\u300D", "\u201D") + (dir(items[0].f) ? tr77("\u53CA\u5176\u5168\u90E8\u5185\u5BB9\u3002", " and all its contents?") : tr77("\u3002", "?")) : tr77("\u5C06\u5220\u9664\u9009\u4E2D\u7684 ", "Delete ") + items.length + tr77(" \u4E2A\u6587\u4EF6\u3002", " selected files?") });
-    modal.contentEl.createEl("p",{text:tr77("移至库内 .trash，可在列表中按 ⌘Z / Ctrl+Z 撤销。","Moves to .trash in your vault. Undo from the list with Cmd/Ctrl+Z.")});
     if (items.length > 1) modal.contentEl.createEl("p", { text: items.slice(0, 4).map((x) => x.path).join("\u3001") + (items.length > 4 ? "\u2026" : "") });
     const bar = modal.contentEl.createDiv("modal-button-container");
     const cancel = bar.createEl("button", { text: tr77("\u53D6\u6D88", "Cancel") });
@@ -1369,6 +1369,21 @@ var Manager = class extends Plugin {
       }
     };
     modal.open();
+    const choose=e=>{
+      if(e.isComposing||e.metaKey||e.ctrlKey||e.altKey)return;
+      if(!["ArrowLeft","ArrowRight","ArrowUp","ArrowDown","Enter","Escape","Tab"," "].includes(e.key))return;
+      e.preventDefault();e.stopImmediatePropagation();
+      if(e.repeat||button.disabled)return;
+      const current=button.ownerDocument.activeElement;
+      if(e.key==="Escape")cancel.click();
+      else if(e.key==="Enter"||e.key===" ")(current===button?button:cancel).click();
+      else if(e.key==="Tab")(current===button?cancel:button).focus();
+      else (["ArrowLeft","ArrowUp"].includes(e.key)?cancel:button).focus();
+    };
+    const doc=button.ownerDocument;
+    doc.addEventListener("keydown",choose,true);
+    const close=modal.onClose.bind(modal);
+    modal.onClose=()=>{doc.removeEventListener("keydown",choose,true);close()};
     cancel.focus();
   }
   trashItem(menu, entries) {
@@ -1509,17 +1524,18 @@ function guide77(host){
   let index=0;
   for(const [zh,en,zhText,enText] of [
     ["一级目录图标","Folder icons","选择笔记本模式后右键调整颜色。自定义模式下右键更换 SVG 图标。","Right-click a notebook to recolor it, or a custom folder to change its SVG."],
-    ["打开文件","Opening files","单击复用当前标签。双击打开新标签，也可切换为独立窗口。按住 Alt 点选多个文件，Shift 连选。","Click to reuse a tab. Double-click for a new tab or window. Alt selects multiple files, Shift selects a range."],
-    ["返回上级","Navigate","点击路径中的目录返回该层。下滚时展开的目录停在上方，点击即可折叠。","Click a path segment to jump back. Click a sticky folder to collapse it."],
+    ["打开文件","Opening files","在第二栏单击文件切换当前标签，双击文件新建标签页。按住 Alt 点选多个文件，Shift 连选。","In the second pane, click to switch files or double-click for a new tab. Alt selects multiple files, Shift selects a range."],
+    ["点击路径跳转","Navigate by path","点击顶部路径的任一目录跳转到该层，点击文件名定位文件。下滚时展开的目录停在上方，点击即可折叠。","Click a folder to jump there or the filename to locate it. Click a sticky folder to collapse it."],
     ["高亮模式","Highlighting","在纯文本顶部选语言，手动选择会一直保留。Markdown 的三个反引号后写 vrp、cisco 或 network。","Choose a persistent mode or Auto in the text editor. Label Markdown fences vrp, cisco or network."],
-    ["删除与撤销","Delete and undo","焦点在文件列表时，用 ⌘⌫ 或 Ctrl+Delete 删除。⌘Z / Ctrl+Z 撤销当前会话最近 30 组删除、移动、重命名和列表排序。删除项留在库内 .trash。","Focus the list. Use Cmd+Backspace or Ctrl+Delete. Cmd/Ctrl+Z undoes the last 30 groups of deletions, moves, renames and manual reorders this session. Trash stays in .trash."]
   ]){
     const item=guide.createEl("details");
     item.createEl("summary",{text:tr77(zh,en)});
     const ix=index++;
+    item.setAttribute("name","fm77-guide-topic");
     const img=item.createEl("img",{cls:"fm77-demo",attr:{alt:tr77(zh,en)}});
     const lang=english77;
     item.ontoggle=()=>{
+      if(item.open)for(const other of guide.querySelectorAll("details[open]"))if(other!==item)other.open=false;
       if(item.open&&guide.open)img.src="data:image/svg+xml;charset=utf-8,"+encodeURIComponent(require("./demo")(ix,lang));
       else img.removeAttribute("src");
     };
@@ -1551,13 +1567,7 @@ var Preferences = class extends PluginSettingTab {
       this.display();
     }));
     guide77(host);
-    new Setting(host).setName(tr77("替代系统文件列表","Replace built-in explorer")).setDesc(tr77("隐藏左侧原生文件标签，点击顶部路径在 77 中定位。关闭后恢复。","Hide the original explorer tab and navigate with the header path. Turn off to restore.")).addToggle(t=>t.setValue(s.replace77).onChange(async v=>{
-      s.replace77=v;
-      if(v)await p.openView();
-      await p.changed();
-    }));
     toggle("sticky77",tr77("滚动时固定展开的文件夹","Keep expanded folders in view"));
-    toggle("window77",tr77("双击用独立窗口打开","Double-click for a separate window"),tr77("关闭时双击新建标签页。","When off, double-click opens a new tab."));
     new Setting(host).setName(tr77("\u4E00\u7EA7\u76EE\u5F55\u56FE\u6807", "Top-level folder icons")).setDesc(tr77("自定义模式按文件夹名称推荐图标，未匹配时显示普通文件夹。右键可指定 SVG。额外 SVG 放入插件目录下的 icons 文件夹。", "Custom mode suggests icons by name and falls back to a folder. Right-click to choose an SVG. Add SVGs under icons in the plugin folder.")).addDropdown((t) => t.addOption("custom", tr77("\u81EA\u5B9A\u4E49\u6A21\u5F0F", "Custom icons")).addOption("books", tr77("\u7B14\u8BB0\u672C\u6A21\u5F0F", "Notebooks")).setValue(s.mode).onChange((v) => {
       s.mode = v;
       p.changed();
@@ -1755,7 +1765,6 @@ var Explorer = class extends ItemView {
     this.nav77=right.createDiv("fm77-crumbs");
     this.list = right.createDiv("fm77-list");
     this.wireTransfer77(host,base);
-    this.register(()=>{clearTimeout(this.clickTimer77)});
     action(a,"undo-2",tr77("撤销文件操作","Undo file operation"),()=>this.p.undo77());
     this.left.tabIndex=this.list.tabIndex=0;
     this.left.oncontextmenu = (e) => this.p.blankMenu(e, base);
@@ -1785,7 +1794,7 @@ var Explorer = class extends ItemView {
       if(this.root)this.crumbs77(f?.parent);
       this.leftFile = f?.parent === base ? f : null;
       this.chosen.clear();
-      if (f && this.s.follow) this.locate(f);
+      if (f && this.s.follow && this.contentEl.ownerDocument.activeElement?.entry!==f) this.locate(f);
       else this.highlight();
     }));
     this.register(() => {
@@ -1834,30 +1843,35 @@ var Explorer = class extends ItemView {
     }
     nav.scrollLeft=nav.scrollWidth;
   }
-  click77(f,e){
-    const now=Date.now(),prev=this.pending77;
-    const open=(file,mode)=>{
-      if(this.closed77||this.app.vault.getAbstractFileByPath(file.path)!==file)return;
-      return this.p.openEntry(file,mode).catch(err=>new Notice(err.message));
-    };
-    clearTimeout(this.clickTimer77);
-    this.pending77=null;
-    if(e.ctrlKey||e.metaKey)return open(f,true);
-    if(e.detail===0)return open(f,false);
-    if(prev===f||e.detail===2&&this.last77===f&&now-this.clickTime77<550){
-      this.last77=null;
-      return open(f,this.s.window77?"window":true);
+  async click77(f,e){
+    const w=this.app.workspace;
+    if(this.closed77||this.app.vault.getAbstractFileByPath(f.path)!==f)return;
+    const previous=this.lastClick77;
+    this.lastClick77=null;
+    if(e.ctrlKey||e.metaKey)return this.p.openEntry(f,true);
+    if(e.detail===2&&previous?.file===f){
+      // Click one has already opened the file. Keep the original tab's content.
+      await previous.task;
+      if(this.closed77||this.app.vault.getAbstractFileByPath(f.path)!==f)return;
+      const {leaf,state,scroll}=previous;
+      const current=w.getMostRecentLeaf();
+      if(current?.view?.file!==f)return;
+      await this.p.openEntry(f,true);
+      const next=w.getMostRecentLeaf();
+      if(next!==leaf&&leaf===current&&leaf.view?.file===f&&state?.state?.file&&state.state.file!==f.path&&!state.pinned){
+        await leaf.setViewState({...state,active:false});
+        if(scroll)leaf.setEphemeralState?.(scroll);
+        if(w.getMostRecentLeaf()===leaf&&next?.view?.file===f)w.setActiveLeaf(next,{focus:true});
+      }
+      return;
     }
-    this.last77=this.pending77=f;
-    this.clickTime77=now;
-    this.clickTimer77=setTimeout(()=>{
-      this.pending77=null;
-      const origin=this.contentEl.ownerDocument.activeElement;
-      const task=open(f,false);
-      if(origin?.entry===f)task?.then(()=>{
-        if(origin.isConnected&&this.last77===f)origin.focus({preventScroll:true});
-      });
-    },260);
+    const leaf=w.getMostRecentLeaf();
+    const origin=this.contentEl.ownerDocument.activeElement;
+    const hit={file:f,leaf,state:leaf?.getViewState(),scroll:leaf?.getEphemeralState?.()};
+    this.lastClick77=hit;
+    hit.task=this.p.openEntry(f,false);
+    await hit.task;
+    if(this.lastClick77===hit&&origin?.entry===f&&origin.isConnected)origin.focus({preventScroll:true});
   }
 
   searchBox(show) {
@@ -2045,7 +2059,7 @@ var Explorer = class extends ItemView {
     };
     const stop=()=>{clear();drag=null};
     this.startDrag77=(e,f)=>{
-      clearTimeout(this.clickTimer77);this.pending77=null;
+      this.lastClick77=null;
       const files=this.chosen.has(f)?Array.from(this.chosen):[f];
       drag={files,cut:true};
       e.dataTransfer.effectAllowed="all";
@@ -2096,7 +2110,7 @@ var Explorer = class extends ItemView {
         if(key!=="z"&&!f&&!this.chosen.size)return;
         e.preventDefault();e.stopImmediatePropagation();
         if(e.repeat||e.isComposing)return;
-        clearTimeout(this.clickTimer77);this.pending77=null;
+        this.lastClick77=null;
         if(key==="z")this.p.undo77();
         else this.p.confirmTrash(this.chosen.size&&(!f||this.chosen.has(f))?[...this.chosen]:[f]);
         return;
@@ -2164,8 +2178,7 @@ var Explorer = class extends ItemView {
       this.p.changed().catch(() => new Notice(tr77("\u987A\u5E8F\u4FDD\u5B58\u5931\u8D25\uFF0C\u8BF7\u68C0\u67E5\u914D\u7F6E\u76EE\u5F55\u6743\u9650", "Could not save the order. Check folder permissions.")));
     };
   }
-  highlight() {
-    const active = this.app.workspace.getActiveFile();
+  highlight(active=this.app.workspace.getActiveFile()) {
     const selected = this.s.showFiles && this.leftFile?.parent === this.app.vault.getRoot() ? this.leftFile : null;
     const leftMulti = [...this.chosen].some((f) => f.parent === this.app.vault.getRoot());
     for (const el of this.left.querySelectorAll(".fm77-top")) el.toggleClass("is-active", !selected && !leftMulti && el.entry === this.root);
@@ -2224,7 +2237,7 @@ var Explorer = class extends ItemView {
     };
     row.onclick = async (e) => {
 
-      if(folder){clearTimeout(this.clickTimer77);this.pending77=null}
+      if(folder){this.lastClick77=null}
       if (top && folder) {
         if (Date.now() < (this.blockClick || 0)) return;
         this.select(f);
@@ -2248,7 +2261,7 @@ var Explorer = class extends ItemView {
         return;
       }
       if (e.shiftKey || e.altKey) {
-        clearTimeout(this.clickTimer77);this.pending77=null;
+        this.lastClick77=null;
         const visible = Array.from((top ? this.left : this.list).querySelectorAll(".fm77-file"), (r) => r.entry);
         const a = visible.indexOf(this.anchor), b = visible.indexOf(f);
         if (a < 0) this.chosen.clear();
@@ -2264,7 +2277,6 @@ var Explorer = class extends ItemView {
       this.leftFile = top ? f : null;
       this.chosen.clear();
       this.anchor = f;
-      this.highlight();
       try {
         await this.click77(f,e);
       } catch {

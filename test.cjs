@@ -99,7 +99,7 @@ for(const [ext,mode,line] of [
  assert.ok(parts.length>0,mode);
  let end=0;
  for(const [a,b,k] of parts){
-   assert.ok(a>=end&&a<b&&b<=line.length&&k>=0&&k<11);
+   assert.ok(a>=end&&a<b&&b<=line.length&&k>=0&&k<15);
    end=b;
  }
 }
@@ -108,3 +108,27 @@ assert.equal(syntax.language("auto","txt"),"plain");
 assert.equal(syntax.language("auto","constructor"),"plain");
 assert.deepEqual(syntax.tokens("network")("1".repeat(20000)),[]);
 console.log("Language selection and token boundaries passed");
+const sample77="192.168.0.1/24 2001:db8::1/64 ::1 00aa-bbcc-ddee 01:02:03:04:05:06 77 undo shutdown GigabitEthernet0/0/1 Bridge-Aggregation12 BGP OSPFv3 tcp vpn-instance UP connected enabled Established success not connected";
+const net77=syntax.tokens("network")(sample77);
+assert.deepEqual(net77.map(x=>x[2]),[11,11,11,11,11,12,12,12,12,12,13,13,13,13,14,14,14,14,14,12]);
+assert.deepEqual(syntax.tokens("network")("setup backup startup update"),[]);
+async function checkSystemTrash(){
+  const instance=fixture().manager;
+  instance.undoStack77=[];
+  const f={path:"sample.txt",stat:{size:3,mtime:1,ctime:1}};
+  let calls=0;
+  const adapter={trashSystem:async path=>{calls++;assert.equal(path,f.path);return false}};
+  instance.app.vault={adapter,getRoot:()=>null,getAbstractFileByPath:()=>f,readBinary:async()=>new ArrayBuffer(3)};
+  const items=[{f,path:f.path}];
+  await assert.rejects(instance.trash77(items));
+  assert.equal(calls,1);
+  assert.equal(instance.undoStack77.length,0);
+  adapter.trashSystem=async()=>true;
+  await instance.trash77(items);
+  assert.equal(instance.undoStack77[0][0].bytes.byteLength,3);
+  f.stat.size=17*1024*1024;
+  await instance.trash77(items);
+  assert.equal(instance.undoStack77.length,2);
+  assert.equal(instance.undoStack77[1][0].systemOnly,true);
+}
+checkSystemTrash().then(()=>console.log("System trash refusal and undo limits passed"));
