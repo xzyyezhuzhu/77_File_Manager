@@ -1,6 +1,8 @@
 {
   "dependencies": {
     "@codemirror/commands": "^6.11.2",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/legacy-modes": "6.5.1",
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.44.3",
     "esbuild": "^0.28.2",
@@ -9,7 +11,7 @@
     "vscode-textmate": "^9.4.1"
   },
   "name": "zhuzhu",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "private": true,
   "license": "MIT",
   "scripts": {

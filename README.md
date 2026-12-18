@@ -2,7 +2,7 @@
 
 Browse your Obsidian vault in two panes. Keep top-level folders on the left, explore their contents on the right, and open notes in the editor without losing your place.
 
-[简体中文](README_CN.md) · [Download 1.0.4](https://github.com/xzyyezhuzhu/77_File_Manager/releases/tag/1.0.4) · [Report an issue](https://github.com/xzyyezhuzhu/77_File_Manager/issues)
+[简体中文](README_CN.md) · [Download stable 1.0.4](https://github.com/xzyyezhuzhu/77_File_Manager/releases/tag/1.0.4) · [Report an issue](https://github.com/xzyyezhuzhu/77_File_Manager/issues)
 
 ## Get started
 
@@ -16,6 +16,15 @@ In **Settings → Community plugins → Browse**, search for **77 File Manager**
 2. Place the three files in your vault under `.obsidian/plugins/zhuzhu/`.
 3. Restart Obsidian and enable **77 File Manager** in **Settings → Community plugins**.
 
+## 1.0.5 development build
+
+Open **Guide and demos** in settings for five offline animations. Turn off **Replace built-in explorer** to restore the original tab.
+
+- Click to reuse a tab. Double-click for a new tab or enable separate windows. External apps control their own windows.
+- Select a breadcrumb to return to a folder. Expanded folders stay visible while scrolling.
+- Choose Auto, plain text or a persistent language in the text editor. Use `vrp`, `cisco` or `network` in Markdown fences.
+- Focus the list and press Cmd+Backspace or Ctrl+Delete to confirm moving items to the vault's `.trash/`. Cmd/Ctrl+Z undoes deletions, moves, renames and manual reorders. Up to 30 groups are kept per session. Move conflicts aside before retrying. After reload, recover files manually from `.trash/`.
+
 ## Organize a vault
 
 | Action | How |
@@ -26,7 +35,7 @@ In **Settings → Community plugins → Browse**, search for **77 File Manager**
 | Move | Drop on a highlighted folder, including a folder in the left pane. This changes the actual file path. |
 | Copy, cut and paste | Use the context menu or Cmd/Ctrl + C, X and V inside the manager. Press Esc to cancel a cut. Copies get a numbered suffix on conflict. Moves stop on conflict. |
 | Search | Search the selected folder and its descendants by name or path. Sort by name, type, dates, size or custom order. |
-| Edit text | Configure plain text extensions in advanced settings. The editor supports line numbers, wrapping, autosave and Huawei VRP highlighting. |
+| Edit text | Configure plain text extensions in advanced settings. The editor supports line numbers, wrapping, autosave and VRP highlighting. |
 
 ## Desktop integration and privacy
 
@@ -44,7 +53,7 @@ Use Node.js 20 and npm. Run `npm ci`, then `npm run build`. Copy the generated `
 
 ## License
 
-Original code © 2026 77, released under the [MIT License](LICENSE). Third-party works retain their respective licenses. See [third-party notices](NOTICE.txt) and [Huawei VRP Syntax license](LICENSE-VRP.txt).
+Original code © 2026 77, released under the [MIT License](LICENSE). Third-party works retain their respective licenses. See [third-party notices](NOTICE.txt) and [VRP Syntax license](LICENSE-VRP.txt).
 
 ### Migrating from a preview build
 

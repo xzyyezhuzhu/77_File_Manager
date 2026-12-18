@@ -51,38 +51,121 @@ async function grammar77() {
     return variants[mask].tokenizeLine(text, ...args);
   } };
 }
-function visible77(view, grammar) {
+const syntax = require("./syntax");
+const paints77 = (kind,g) => syntax.tokens(kind,g,scopes);
+function visible77(view, kind, grammar) {
   const ranges = [], doc = view.state.doc;
   let last = 0;
-  for (const { from, to } of view.visibleRanges) {
-    const end = doc.lineAt(to).number;
-    for (let i = Math.max(last + 1, doc.lineAt(from).number); i <= end; i++) {
-      last = i;
-      const line = doc.line(i);
-      if (!line.length || line.length > 16384) continue;
-      for (const t of grammar.tokenizeLine(line.text, tm.INITIAL).tokens) {
-        const mark = marks.get(t.scopes.at(-1)), stop = Math.min(t.endIndex, line.length);
-        if (mark && t.startIndex < stop) ranges.push(mark.range(line.from + t.startIndex, line.from + stop));
-      }
+  for (const {from,to} of view.visibleRanges) {
+    const end = doc.lineAt(to).number, start=Math.max(last+1,doc.lineAt(from).number);
+    const paint=paints77(kind,grammar);
+    for(let i=Math.max(last+1,start-24);i<=end;i++){
+      last=i;
+      const line=doc.line(i);
+      if(line.length>16384||i<start&&["vrp","network","cisco"].includes(kind))continue;
+      const parts=paint(line.text);
+      if(i>=start)for(const [a,b,k] of parts)ranges.push(marks.get(scopes[k]).range(line.from+a,line.from+b));
     }
   }
   return Decoration.set(ranges);
 }
-function highlight77(grammar) {
+function highlight77(kind,grammar) {
   return ViewPlugin.fromClass(class {
-    constructor(view) {
-      this.decorations = visible77(view, grammar);
-    }
-    update(u) {
-      if (u.docChanged || u.viewportChanged) this.decorations = visible77(u.view, grammar);
-    }
-  }, { decorations: (v) => v.decorations });
+    constructor(view){this.decorations=visible77(view,kind,grammar)}
+    update(u){if(u.docChanged||u.viewportChanged)this.decorations=visible77(u.view,kind,grammar)}
+  },{decorations:v=>v.decorations});
 }
+function markdown77(p){
+  const modes=new Set(["vrp","cisco","network","securecrt","ios"]);
+  for(const tag of modes)p.registerMarkdownCodeBlockProcessor(tag,async (source,el)=>{
+    const kind=syntax.language("auto",tag);
+    const code=el.createEl("pre",{cls:"fm77-code"}).createEl("code",{cls:"language-"+tag});
+    code.setText(source);
+    if(source.length>180000)return;
+    const paint=paints77(kind,kind==="vrp"?await p.ensureGrammar77():null);
+    const frag=el.ownerDocument.createDocumentFragment();
+    let count=0;
+    for(const [i,line] of source.split("\n").entries()){
+      if(i)frag.append("\n");
+      let pos=0;
+      for(const [a,b,k] of paint(line)){
+        if(++count>12000)return;
+        const span=el.ownerDocument.createElement("span");
+        span.className="vrp77-"+k;
+        span.textContent=line.slice(a,b);
+        frag.append(line.slice(pos,a),span);
+        pos=b;
+      }
+      frag.append(line.slice(pos));
+    }
+    code.replaceChildren(frag);
+  });
+  // Obsidian Markdown editors require the host's own CodeMirror classes.
+  const hostModule="@codemirror/view";
+  const cm=require(hostModule);
+  const marks=scopes.map((_,i)=>cm.Decoration.mark({class:"fm77-live vrp77-"+i}));
+  p.registerEditorExtension(cm.ViewPlugin.fromClass(class {
+    constructor(view){
+      this.blocks=new Map([[1,null]]);
+      this.draw(view);
+    }
+    update(u){
+      if(u.docChanged){
+        let first=Infinity;
+        u.changes.iterChangedRanges((a,b,c,d)=>{
+          const old=u.startState.doc.lineAt(a),next=u.state.doc.lineAt(c);
+          if(b>old.to||d>next.to||/^ {0,3}[`~]/.test(old.text)||/^ {0,3}[`~]/.test(next.text))first=Math.min(first,old.number);
+        });
+        if(first!==Infinity)for(const i of this.blocks.keys())if(i>first)this.blocks.delete(i);
+      }
+      if(u.docChanged||u.viewportChanged||this.grammar!==p.grammar77)this.draw(u.view);
+    }
+    draw(view){
+      const out=[],doc=view.state.doc;
+      this.grammar=p.grammar77;
+      let last=0;
+      for(const range of view.visibleRanges){
+        const start=Math.max(last+1,doc.lineAt(range.from).number),end=doc.lineAt(range.to).number;
+        if(start>end)continue;
+        let n=start-(start-1)%128;
+        while(n>1&&!this.blocks.has(n))n-=128;
+        let block=this.blocks.get(n);
+        for(;n<=end;n++){
+          if(n%128===1)this.blocks.set(n,block);
+          const l=doc.line(n);
+          if(l.length>16384)continue;
+          const text=l.text,m=/^ {0,3}(`{3,}|~{3,})\s*([^\s]*)/.exec(text);
+          if(m){
+            if(!block){
+              const tag=m[2].toLowerCase();
+              block={ch:m[1][0],len:m[1].length,kind:modes.has(tag)?syntax.language("auto",tag):null};
+              continue;
+            }
+            if(m[1][0]===block.ch&&m[1].length>=block.len&&text.trim()===m[1]){block=null;continue}
+          }
+          if(n<start||!block?.kind)continue;
+          if(block.kind==="vrp"&&!p.grammar77&&!p.loading77)p.ensureGrammar77().then(()=>{if(view.dom.isConnected)view.dispatch({})});
+          for(const [a,b,k] of paints77(block.kind,p.grammar77)(text))out.push(marks[k].range(l.from+a,l.from+b));
+        }
+        last=end;
+      }
+      this.decorations=cm.Decoration.set(out);
+    }
+  },{decorations:v=>v.decorations}));
+}
+
 var Plain77 = class extends TextFileView {
   constructor(leaf, owner) {
     super(leaf);
     this.owner77 = owner;
     this.contentEl.addClass("fm77-text");
+    const bar=this.contentEl.createDiv("fm77-lang");
+    this.lang77=bar.createEl("select",{cls:"dropdown"});
+    this.lang77.onchange=()=>{
+      owner.s.lang77=this.lang77.value;
+      for(const l of this.app.workspace.getLeavesOfType(TEXT_ID))l.view.wrap77?.();
+      owner.saveData(owner.s);
+    };
     this.options77 = new Compartment();
     this.area77 = new EditorView({ parent: this.contentEl, state: this.state77("") });
     this.warning77 = this.contentEl.createDiv("fm77-warning");
@@ -100,7 +183,18 @@ var Plain77 = class extends TextFileView {
   }
   options() {
     const p = this.owner77;
-    return [p.s.wrap77 ? EditorView.lineWrapping : [], p.s.vrp77 && p.syntax77 ? p.syntax77 : []];
+    const kind=syntax.language(p.s.lang77,this.file?.extension);
+    const plain=tr77("纯文本","Plain text");
+    this.lang77.empty();
+    this.lang77.setAttribute("aria-label",tr77("语法高亮","Syntax highlighting"));
+    const auto=syntax.language("auto",this.file?.extension);
+    for(const [value,text] of Object.entries({auto:tr77("按后缀","Auto")+" · "+(syntax.labels[auto]||plain),plain,...syntax.labels})){
+      this.lang77.createEl("option",{text,value});
+    }
+    this.lang77.value=p.s.lang77;
+    this.lang77.disabled=!p.s.vrp77;
+    if(p.s.vrp77&&kind==="vrp")p.ensureGrammar77();
+    return [p.s.wrap77 ? EditorView.lineWrapping : [], p.s.vrp77 && kind!=="plain" ? highlight77(kind,p.grammar77) : []];
   }
   state77(doc) {
     return EditorState.create({ doc, extensions: [
@@ -360,7 +454,7 @@ function confirmExternal77(owner, file) {
 }
 var iconKey = (f) => dir(f) ? "folder" : "ext:" + fileType(f);
 var iconLabel = (f) => dir(f) ? tr77("\u5168\u90E8\u4E8C\u7EA7\u53CA\u4EE5\u4E0B\u6587\u4EF6\u5939", "All nested folders") : f.extension ? tr77("\u6240\u6709 .", "All .") + fileType(f) + tr77(" \u6587\u4EF6", " files") : tr77("\u5168\u90E8\u65E0\u540E\u7F00\u6587\u4EF6", "All files without an extension");
-var defaults = { transferNotice77: true, tabIcons77: true, locale77: "zh", external77: true, vrp77: true, typeIcons: {}, textEnabled: true, autoSave77: true, wrap77: true, textExt: "txt json jsonl xml xsd yaml yml log conf cfg ini vrp", mode: "custom", customMap: {}, single: true, showFiles: true, colors: {}, order: [], width: 40, height: 34, icons: true, suffix: true, typed: true, filesFirst: true, marks: true, lines: true, code: true, follow: false, macMin: true, winMin: false };
+var defaults = { replace77:true, sticky77:true, window77:false, lang77:'auto', transferNotice77: true, tabIcons77: true, locale77: "zh", external77: true, vrp77: true, typeIcons: {}, textEnabled: true, autoSave77: true, wrap77: true, textExt: "txt json jsonl xml xsd yaml yml log conf cfg ini vrp py c h cpp hpp java js ts sh cisco ios network", mode: "custom", customMap: {}, single: true, showFiles: true, colors: {}, order: [], width: 40, height: 34, icons: true, suffix: true, typed: true, filesFirst: true, marks: true, lines: true, code: true, follow: false, macMin: true, winMin: false };
 var cmp = new Intl.Collator("zh-CN", { numeric: true, sensitivity: "base" }).compare;
 var dir = (f) => f instanceof TFolder;
 function compare(s, a, b) {
@@ -385,10 +479,114 @@ function action(host, icon, label, fn) {
   return el;
 }
 var Manager = class extends Plugin {
+  ensureGrammar77(){
+    return this.loading77 ||= grammar77().then(g=>{
+      this.grammar77=g;
+      for(const l of this.app.workspace.getLeavesOfType(TEXT_ID))l.view.wrap77?.();
+      return g;
+    }).catch(err=>{console.error(err);new Notice(tr77("VRP 高亮加载失败","VRP highlighting unavailable"));return null});
+  }
+  syncExplorer77(){
+    const w=this.app.workspace;
+    const own=w.getLeavesOfType(ID).find(l=>l.getRoot()===w.leftSplit);
+    const enabled=this.s.replace77&&!!own;
+    for(const l of w.getLeavesOfType("file-explorer")){
+      l.tabHeaderEl?.toggleClass("fm77-hide-native",enabled&&l.getRoot()===w.leftSplit);
+    }
+    for(const l of w.getLeavesOfType(ID))l.tabHeaderEl?.toggleClass("fm77-compact",enabled&&l===own);
+    if(enabled && !w.leftSplit.collapsed && w.getLeavesOfType("file-explorer").some(l=>l.getRoot()===w.leftSplit&&l.tabHeaderEl?.classList.contains("is-active"))){
+      w.revealLeaf(own);
+    }
+  }
+  setupNavigation77(){
+    const w=this.app.workspace;
+    let frame=0,disposed=false;
+    const queue=()=>{if(!frame&&!disposed)frame=requestAnimationFrame(()=>{frame=0;this.syncExplorer77()})};
+    this.registerEvent(w.on("layout-change",queue));
+    this.register(()=>{disposed=true;cancelAnimationFrame(frame);
+      document.querySelectorAll(".fm77-hide-native,.fm77-compact").forEach(el=>el.classList.remove("fm77-hide-native","fm77-compact"));
+    });
+    this.registerDomEvent(document,"click",e=>{
+      if(!this.s.replace77||e.button!==0||e.metaKey||e.ctrlKey||e.altKey||e.shiftKey)return;
+      const crumb=e.target.closest?.(".view-header-breadcrumb");
+      if(!crumb)return;
+      let file;
+      w.iterateAllLeaves(l=>{if(l.view.containerEl.contains(crumb))file=l.view.file});
+      if(!file)return;
+      const parents=[];
+      for(let f=file.parent;f&&!f.isRoot();f=f.parent)parents.unshift(f);
+      const crumbs=[...crumb.parentElement.querySelectorAll(".view-header-breadcrumb")];
+      const f=parents[parents.length-crumbs.length+crumbs.indexOf(crumb)];
+      if(!f||f.name!==crumb.textContent.trim())return;
+      e.preventDefault();e.stopImmediatePropagation();
+      this.openView().then(v=>v.jump77(f));
+    },true);
+    w.onLayoutReady(async()=>{
+      if(disposed||!this.s.replace77)return;
+      if(!w.getLeavesOfType(ID).length){
+        const leaf=w.getLeftLeaf(false);
+        await leaf?.setViewState({type:ID,active:!w.leftSplit.collapsed});
+      }
+      queue();
+    });
+  }
+  remember77(batch){
+    if(!batch.length)return;
+    this.undoStack77.push(batch);
+    if(this.undoStack77.length>30)this.undoStack77.shift();
+  }
+  async undo77(){
+    if(this.busy77)return;
+    const batch=this.undoStack77.at(-1);
+    if(!batch)return new Notice(tr77("暂无可撤销的文件操作","No file operation to undo"));
+    const {vault,fileManager}=this.app,a=vault.adapter;
+    this.busy77=true;
+    try{
+      while(batch.length){
+        const op=batch.at(-1);
+        if(op.restore){
+          await op.restore();
+        }else{
+          if(vault.getAbstractFileByPath(op.to)||await a.exists(op.to))throw Error(tr77("已存在同名项目，未覆盖：","Name already in use: ")+op.to);
+          if(op.trash){
+            if(!await a.exists(op.from))throw Error(tr77("回收站项目已移走","Trash entry is missing"));
+            await a.rename(op.from,op.to);
+          }else{
+            if(vault.getAbstractFileByPath(op.from)!==op.f)throw Error(tr77("文件已变更","File changed"));
+            await fileManager.renameFile(op.f,op.to);
+          }
+        }
+        batch.pop();
+      }
+      this.undoStack77.pop();
+      new Notice(tr77("已撤销文件操作","File operation undone"));
+    }catch(err){new Notice(err.message)}finally{this.busy77=false}
+  }
+  async trash77(items){
+    if(this.busy77)return;
+    const {vault}=this.app,a=vault.adapter,batch=[];
+    this.busy77=true;
+    try{
+      if(!await a.exists(".trash"))await a.mkdir(".trash");
+      for(const {f,path} of items){
+        if(!f||f===vault.getRoot()||!path||path.startsWith(".")||path!==f.path||vault.getAbstractFileByPath(path)!==f)throw Error(tr77("目标已变化，请重新选择","Selection changed"));
+        const dest=".trash/77-"+crypto.randomUUID()+"-"+f.name;
+        if(await a.exists(dest))throw Error("Trash collision");
+        if(f.path!==path||vault.getAbstractFileByPath(path)!==f)throw Error(tr77("目标已变化","Selection changed"));
+        await a.rename(path,dest);
+        batch.push({from:dest,to:path,trash:true});
+      }
+    }finally{
+      this.remember77(batch);
+      this.busy77=false;
+    }
+  }
+
   async onload() {
     const stored = await this.loadData();
     this.s = { ...defaults, ...stored, typeIcons: { ...stored?.typeIcons } };
     english77 = this.s.locale77 === "en";
+    if(!["auto","plain",...Object.keys(syntax.labels)].includes(this.s.lang77))this.s.lang77="auto";
     if (typeof this.s.textExt !== "string") this.s.textExt = defaults.textExt;
     if (this.s.mode !== "books" && this.s.mode !== "custom") this.s.mode = defaults.mode;
     for (const [key, lo, hi] of [["width", 22, 65], ["height", 26, 46]]) {
@@ -403,13 +601,9 @@ var Manager = class extends Plugin {
       for (const job of this.nativeQueue77.splice(0)) job.resolve({});
       this.nativeCache77.clear();
     });
-    if (stored?.textExt === defaults.textExt.replace(" vrp", "") && stored.vrp77 === void 0) this.s.textExt = defaults.textExt;
-    try {
-      this.syntax77 = highlight77(await grammar77());
-    } catch (e) {
-      console.error(e);
-      new Notice(tr77("VRP \u9AD8\u4EAE\u52A0\u8F7D\u5931\u8D25\uFF0C\u4ECD\u53EF\u7F16\u8F91\u6587\u672C", "VRP highlighting failed to load. You can still edit text."));
-    }
+    if(!stored?.lang77&&["txt json jsonl xml xsd yaml yml log conf cfg ini vrp py","txt json jsonl xml xsd yaml yml log conf cfg ini","txt json jsonl xml xsd yaml yml log conf cfg ini vrp"].includes(stored?.textExt))this.s.textExt=defaults.textExt;
+    this.undoStack77=[];
+    markdown77(this);
     const { vault } = this.app;
     this.s.colors = { ...this.s.colors };
     this.s.customMap = { ...this.s.customMap };
@@ -479,6 +673,7 @@ var Manager = class extends Plugin {
     }));
     await this.readIcons();
     this.labels77 = [];
+    this.command77("undo-file","撤销文件操作","Undo file operation",{callback:()=>this.undo77()});
     this.command77("refresh-icons", "\u91CD\u65B0\u8BFB\u53D6\u56FE\u6807\u5E93", "Reload icon library", { callback: async () => {
       this.nativeCache77.clear();
       await this.readIcons();
@@ -519,10 +714,10 @@ var Manager = class extends Plugin {
     this.initWidth77();
     this.setupWindow();
     this.setupTabs77();
+    this.setupNavigation77();
     this.app.workspace.onLayoutReady(async () => {
       this.warmIcons77();
       if (!stored && this.app.plugins.getPlugin(this.manifest.id)) {
-        await this.openView();
         await this.saveData(this.s);
       }
     });
@@ -610,11 +805,11 @@ var Manager = class extends Plugin {
       } catch {
       }
       if (external) return this.externalOpen77(f);
-      return w.getLeaf(newTab ? "tab" : false).openFile(f);
+      return w.getLeaf(newTab==="window"?"window":newTab ? "tab" : false).openFile(f);
     }
     const existing = w.getLeavesOfType(TEXT_ID).find((l) => l.getViewState().state?.file === f.path);
-    if (existing) return w.revealLeaf(existing);
-    const leaf = w.getLeaf(newTab ? "tab" : false);
+    if (!newTab && existing===w.getMostRecentLeaf())return w.revealLeaf(existing);
+    const leaf = w.getLeaf(newTab==="window"?"window":newTab ? "tab" : false);
     await leaf.setViewState({ type: TEXT_ID, state: { file: f.path }, active: true });
     await w.revealLeaf(leaf);
     leaf.view.area77?.focus();
@@ -634,12 +829,13 @@ var Manager = class extends Plugin {
     return leaf.view;
   }
   changed() {
+    this.syncExplorer77();
     if (english77 !== (this.s.locale77 === "en")) {
       english77 = this.s.locale77 === "en";
       for (const update of this.labels77) update();
       for (const { view } of this.app.workspace.getLeavesOfType(TEXT_ID)) {
         view.area77?.contentDOM.setAttribute("aria-label", tr77("纯文本编辑器", "Plain text editor"));
-        view.updateWarning77?.();
+        view.updateWarning77?.();view.wrap77?.();
       }
       this.readIcons();
       for (const { view } of this.app.workspace.getLeavesOfType(ID)) {
@@ -1118,7 +1314,11 @@ var Manager = class extends Plugin {
       if (vault.getAbstractFileByPath(path)) return new Notice(tr77("\u540D\u79F0\u5DF2\u5B58\u5728", "This name is already taken."));
       button.disabled = true;
       try {
-        if (kind === "rename") await fileManager.renameFile(f, path);
+        if (kind === "rename") {
+          const to=f.path;
+          await fileManager.renameFile(f,path);
+          this.remember77([{from:path,to,f}]);
+        }
         else if (kind === "file") {
           const file = await vault.create(path, "");
           if (file.extension.toLowerCase() === "md" || this.asText(file)) await this.openEntry(file, true);
@@ -1149,6 +1349,7 @@ var Manager = class extends Plugin {
     const modal = new Modal(this.app);
     modal.titleEl.setText(tr77("\u79FB\u5230\u56DE\u6536\u7AD9\uFF1F", "Move to trash?"));
     modal.contentEl.createEl("p", { text: items.length === 1 ? tr77("\u5C06\u5220\u9664\u300C", "Delete \u201C") + items[0].path + tr77("\u300D", "\u201D") + (dir(items[0].f) ? tr77("\u53CA\u5176\u5168\u90E8\u5185\u5BB9\u3002", " and all its contents?") : tr77("\u3002", "?")) : tr77("\u5C06\u5220\u9664\u9009\u4E2D\u7684 ", "Delete ") + items.length + tr77(" \u4E2A\u6587\u4EF6\u3002", " selected files?") });
+    modal.contentEl.createEl("p",{text:tr77("移至库内 .trash，可在列表中按 ⌘Z / Ctrl+Z 撤销。","Moves to .trash in your vault. Undo from the list with Cmd/Ctrl+Z.")});
     if (items.length > 1) modal.contentEl.createEl("p", { text: items.slice(0, 4).map((x) => x.path).join("\u3001") + (items.length > 4 ? "\u2026" : "") });
     const bar = modal.contentEl.createDiv("modal-button-container");
     const cancel = bar.createEl("button", { text: tr77("\u53D6\u6D88", "Cancel") });
@@ -1158,14 +1359,13 @@ var Manager = class extends Plugin {
       if (button.disabled) return;
       button.disabled = true;
       try {
-        for (const { f, path } of items) {
-          if (f.path !== path || vault.getAbstractFileByPath(path) !== f) throw Error(tr77("\u76EE\u6807\u5DF2\u53D1\u751F\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9", "The selection changed. Select the items again."));
-          await vault.trash(f, true);
-        }
+        await this.trash77(items);
       } catch (err) {
         new Notice(tr77("\u64CD\u4F5C\u672A\u5B8C\u6210\uFF1A", "Could not complete the action: ") + err.message);
       } finally {
         modal.close();
+        const list=this.app.workspace.getLeavesOfType(ID).find(l=>l.view.list?.isShown())?.view.list;
+        list?.focus({preventScroll:true});
       }
     };
     modal.open();
@@ -1216,7 +1416,7 @@ var Manager = class extends Plugin {
     const destPath=dest.path, planned=[], reserved=new Set();
     const occupied=async path=>!!vault.getAbstractFileByPath(path) || await vault.adapter.exists(path);
     const stale=tr77("文件或目标已改变，请重新选择。","Source or destination changed. Select again.");
-    let completed=0;
+    let completed=0;const undo=[];
     try {
       if (!dir(dest) || !valid(dest)) throw Error(stale);
       for (const f of clip.files) {
@@ -1236,7 +1436,7 @@ var Manager = class extends Plugin {
       }
       for (const {f,original,path} of planned) {
         if (await occupied(path) || !valid(f) || !valid(dest) || f.path!==original || dest.path!==destPath || this.inside77(f,dest)) throw Error(stale);
-        if (clip.cut) await fileManager.renameFile(f,path);
+        if (clip.cut) {await fileManager.renameFile(f,path);undo.push({f,from:path,to:original})}
         else await vault.copy(f,path);
         completed++;
       }
@@ -1248,6 +1448,7 @@ var Manager = class extends Plugin {
     } catch(err) {
       new Notice(tr77("操作停止，已完成 ","Stopped after ")+completed+"/"+clip.files.length+" · "+err.message);
     } finally {
+      this.remember77(undo);
       this.busy77=false;
       this.markCuts77();
     }
@@ -1302,6 +1503,30 @@ var Manager = class extends Plugin {
     menu.showAtMouseEvent(e);
   }
 };
+function guide77(host){
+  const guide=host.createEl("details",{cls:"fm77-guide"});
+  guide.createEl("summary",{text:tr77("使用指南与演示","Guide and demos")});
+  let index=0;
+  for(const [zh,en,zhText,enText] of [
+    ["一级目录图标","Folder icons","选择笔记本模式后右键调整颜色。自定义模式下右键更换 SVG 图标。","Right-click a notebook to recolor it, or a custom folder to change its SVG."],
+    ["打开文件","Opening files","单击复用当前标签。双击打开新标签，也可切换为独立窗口。按住 Alt 点选多个文件，Shift 连选。","Click to reuse a tab. Double-click for a new tab or window. Alt selects multiple files, Shift selects a range."],
+    ["返回上级","Navigate","点击路径中的目录返回该层。下滚时展开的目录停在上方，点击即可折叠。","Click a path segment to jump back. Click a sticky folder to collapse it."],
+    ["高亮模式","Highlighting","在纯文本顶部选语言，手动选择会一直保留。Markdown 的三个反引号后写 vrp、cisco 或 network。","Choose a persistent mode or Auto in the text editor. Label Markdown fences vrp, cisco or network."],
+    ["删除与撤销","Delete and undo","焦点在文件列表时，用 ⌘⌫ 或 Ctrl+Delete 删除。⌘Z / Ctrl+Z 撤销当前会话最近 30 组删除、移动、重命名和列表排序。删除项留在库内 .trash。","Focus the list. Use Cmd+Backspace or Ctrl+Delete. Cmd/Ctrl+Z undoes the last 30 groups of deletions, moves, renames and manual reorders this session. Trash stays in .trash."]
+  ]){
+    const item=guide.createEl("details");
+    item.createEl("summary",{text:tr77(zh,en)});
+    const ix=index++;
+    const img=item.createEl("img",{cls:"fm77-demo",attr:{alt:tr77(zh,en)}});
+    const lang=english77;
+    item.ontoggle=()=>{
+      if(item.open&&guide.open)img.src="data:image/svg+xml;charset=utf-8,"+encodeURIComponent(require("./demo")(ix,lang));
+      else img.removeAttribute("src");
+    };
+    item.createEl("p",{text:tr77(zhText,enText)});
+  }
+  guide.ontoggle=()=>{if(!guide.open)for(const item of guide.querySelectorAll("details"))item.open=false};
+}
 var Preferences = class extends PluginSettingTab {
   constructor(app, p) {
     super(app, p);
@@ -1325,6 +1550,14 @@ var Preferences = class extends PluginSettingTab {
       await p.changed();
       this.display();
     }));
+    guide77(host);
+    new Setting(host).setName(tr77("替代系统文件列表","Replace built-in explorer")).setDesc(tr77("隐藏左侧原生文件标签，点击顶部路径在 77 中定位。关闭后恢复。","Hide the original explorer tab and navigate with the header path. Turn off to restore.")).addToggle(t=>t.setValue(s.replace77).onChange(async v=>{
+      s.replace77=v;
+      if(v)await p.openView();
+      await p.changed();
+    }));
+    toggle("sticky77",tr77("滚动时固定展开的文件夹","Keep expanded folders in view"));
+    toggle("window77",tr77("双击用独立窗口打开","Double-click for a separate window"),tr77("关闭时双击新建标签页。","When off, double-click opens a new tab."));
     new Setting(host).setName(tr77("\u4E00\u7EA7\u76EE\u5F55\u56FE\u6807", "Top-level folder icons")).setDesc(tr77("自定义模式按文件夹名称推荐图标，未匹配时显示普通文件夹。右键可指定 SVG。额外 SVG 放入插件目录下的 icons 文件夹。", "Custom mode suggests icons by name and falls back to a folder. Right-click to choose an SVG. Add SVGs under icons in the plugin folder.")).addDropdown((t) => t.addOption("custom", tr77("\u81EA\u5B9A\u4E49\u6A21\u5F0F", "Custom icons")).addOption("books", tr77("\u7B14\u8BB0\u672C\u6A21\u5F0F", "Notebooks")).setValue(s.mode).onChange((v) => {
       s.mode = v;
       p.changed();
@@ -1363,7 +1596,7 @@ var Preferences = class extends PluginSettingTab {
       for (const leaf of this.app.workspace.getLeavesOfType(TEXT_ID)) leaf.view.wrap77?.();
       p.changed();
     }));
-    new Setting(host).setName(tr77("Huawei VRP \u8BED\u6CD5\u9AD8\u4EAE", "Huawei VRP syntax highlighting")).setDesc(tr77("\u5BF9 77 \u7EAF\u6587\u672C\u7F16\u8F91\u5668\u4E2D\u7684\u6240\u6709\u540E\u7F00\u751F\u6548\uFF0C\u4E0D\u63D0\u4F9B\u547D\u4EE4\u63D0\u793A\u3002", "Highlight all formats in the 77 text editor without code completion.")).addToggle((t) => t.setValue(s.vrp77).onChange((v) => {
+    new Setting(host).setName(tr77("文本语法高亮","Text highlighting")).setDesc(tr77("在编辑器顶部选择自动识别、VRP、Cisco、Network 或编程语言。","Choose Auto, VRP, Cisco, Network or a programming language in the editor.")).addToggle(t=>t.setValue(s.vrp77).onChange(v=>{
       s.vrp77 = v;
       for (const leaf of this.app.workspace.getLeavesOfType(TEXT_ID)) leaf.view.wrap77?.();
       p.changed();
@@ -1519,12 +1752,16 @@ var Explorer = class extends ItemView {
     this.input.onkeydown = (e) => {
       if (e.key === "Escape") this.searchBox(false);
     };
+    this.nav77=right.createDiv("fm77-crumbs");
     this.list = right.createDiv("fm77-list");
     this.wireTransfer77(host,base);
-    this.left.tabIndex=this.list.tabIndex=-1;
+    this.register(()=>{clearTimeout(this.clickTimer77)});
+    action(a,"undo-2",tr77("撤销文件操作","Undo file operation"),()=>this.p.undo77());
+    this.left.tabIndex=this.list.tabIndex=0;
     this.left.oncontextmenu = (e) => this.p.blankMenu(e, base);
     this.list.oncontextmenu = (e) => this.p.blankMenu(e, e.target.closest(".fm77-branch")?.folder77 || this.root);
     this.closed77=false;
+    this.orderCache77=new WeakMap();
     this.dates77=new WeakMap();
     this.dateQueue77=[];
     this.register(()=>{this.closed77=true;this.dateQueue77.length=0});
@@ -1534,6 +1771,7 @@ var Explorer = class extends ItemView {
       this.redraw=setTimeout(()=>this.render77(),250);
     }));
     for (const type of ["create", "delete", "rename"]) this.registerEvent(vault.on(type, (f) => {
+      this.orderCache77=new WeakMap();
       this.dates77=new WeakMap(); this.dateQueue77.length=0;
       if (type === "delete") {
         this.opened.delete(f);
@@ -1544,6 +1782,7 @@ var Explorer = class extends ItemView {
       this.redraw = setTimeout(() => this.render77(), 100);
     }));
     this.registerEvent(w.on("file-open", (f) => {
+      if(this.root)this.crumbs77(f?.parent);
       this.leftFile = f?.parent === base ? f : null;
       this.chosen.clear();
       if (f && this.s.follow) this.locate(f);
@@ -1555,6 +1794,72 @@ var Explorer = class extends ItemView {
     });
     this.render77();
   }
+  jump77(folder){
+    const base=this.app.vault.getRoot();
+    let first=folder;
+    while(first.parent&&first.parent!==base)first=first.parent;
+    if(first.parent!==base)return;
+    this.root=first;
+    this.bulk=false;
+    this.opened=openPath(folder,first);
+    this.recentFolder77=folder;
+    this.flat=false;
+    this.leftFile=null;
+    this.target=folder;
+    this.pages.delete("flat");
+    this.list.scrollTop=0;
+    this.searchBox(false);
+    this.target=null;
+    this.left.querySelector(".fm77-top.is-active")?.scrollIntoView({block:"nearest"});
+    if(first!==folder){
+      this.focusEntry(folder);
+      this.list.querySelector(":focus")?.scrollIntoView({block:"start"});
+    }
+    this.app.workspace.requestSaveLayout();
+  }
+  crumbs77(folder){
+    const path=[];
+    for(let f=folder;f&&!f.isRoot();f=f.parent)path.unshift(f);
+    if(path[0]!==this.root)path.splice(0,path.length,this.root);
+    const nav=this.nav77;
+    const key=path.map(f=>f.path).join("\0");
+    if(nav.key77===key&&nav.folder77===folder)return;
+    nav.folder77=folder;
+    nav.key77=key;
+    nav.empty();
+    for(const f of path){
+      if(nav.childElementCount)setIcon(nav.createSpan(),"chevron-right");
+      const b=nav.createEl("button",{text:f.name,attr:{title:f.path}});
+      b.onclick=()=>this.jump77(f);
+    }
+    nav.scrollLeft=nav.scrollWidth;
+  }
+  click77(f,e){
+    const now=Date.now(),prev=this.pending77;
+    const open=(file,mode)=>{
+      if(this.closed77||this.app.vault.getAbstractFileByPath(file.path)!==file)return;
+      return this.p.openEntry(file,mode).catch(err=>new Notice(err.message));
+    };
+    clearTimeout(this.clickTimer77);
+    this.pending77=null;
+    if(e.ctrlKey||e.metaKey)return open(f,true);
+    if(e.detail===0)return open(f,false);
+    if(prev===f||e.detail===2&&this.last77===f&&now-this.clickTime77<550){
+      this.last77=null;
+      return open(f,this.s.window77?"window":true);
+    }
+    this.last77=this.pending77=f;
+    this.clickTime77=now;
+    this.clickTimer77=setTimeout(()=>{
+      this.pending77=null;
+      const origin=this.contentEl.ownerDocument.activeElement;
+      const task=open(f,false);
+      if(origin?.entry===f)task?.then(()=>{
+        if(origin.isConnected&&this.last77===f)origin.focus({preventScroll:true});
+      });
+    },260);
+  }
+
   searchBox(show) {
     this.input.hidden = !show;
     this.search.toggleClass("is-active", show);
@@ -1718,6 +2023,12 @@ var Explorer = class extends ItemView {
     if (!order.includes(f)||!order.includes(target)||f===target) return;
     order.splice(order.indexOf(f),1);
     order.splice(order.indexOf(target)+Number(after),0,f);
+    const k="/"+this.root.path,pk="/"+parent.path,old=this.s.manual77[pk],sort=this.s.sort77[k];
+    this.p.remember77([{restore:async()=>{
+      if(old)this.s.manual77[pk]=old;else delete this.s.manual77[pk];
+      if(sort)this.s.sort77[k]=sort;else delete this.s.sort77[k];
+      await this.p.changed();
+    }}]);
     if (fromDrop) this.s.sort77["/"+this.root.path]={by:"manual",desc:false};
     this.s.manual77["/"+parent.path]=order.map(x=>x.name);
     this.focusAfter77=f;
@@ -1734,6 +2045,7 @@ var Explorer = class extends ItemView {
     };
     const stop=()=>{clear();drag=null};
     this.startDrag77=(e,f)=>{
+      clearTimeout(this.clickTimer77);this.pending77=null;
       const files=this.chosen.has(f)?Array.from(this.chosen):[f];
       drag={files,cut:true};
       e.dataTransfer.effectAllowed="all";
@@ -1780,6 +2092,15 @@ var Explorer = class extends ItemView {
       if (e.key==="Escape" && this.p.clip77?.cut) this.p.setClip77([],false);
       if (!host.contains(e.target) || e.target.closest("input,textarea,[contenteditable=true]") || !(e.metaKey||e.ctrlKey) || e.altKey || e.shiftKey) return;
       const key=e.key.toLowerCase(), f=e.target.closest(".fm77-row")?.entry;
+      if(key==="z"||key==="delete"||key==="backspace"){
+        if(key!=="z"&&!f&&!this.chosen.size)return;
+        e.preventDefault();e.stopImmediatePropagation();
+        if(e.repeat||e.isComposing)return;
+        clearTimeout(this.clickTimer77);this.pending77=null;
+        if(key==="z")this.p.undo77();
+        else this.p.confirmTrash(this.chosen.size&&(!f||this.chosen.has(f))?[...this.chosen]:[f]);
+        return;
+      }
       if (key==="v" && this.p.clip77) {
         e.preventDefault();e.stopPropagation();
         this.p.transfer77(this.p.clip77,dir(f)?f:f?.parent || (this.left.contains(e.target)?base:this.root));
@@ -1837,6 +2158,8 @@ var Explorer = class extends ItemView {
       const index = order.indexOf(target.entry);
       if (index < 0) return;
       order.splice(index + Number(after), 0, folder);
+      const old=this.s.order.slice();
+      this.p.remember77([{restore:async()=>{this.s.order=old;await this.p.changed()}}]);
       this.s.order = order.map((f) => f.path);
       this.p.changed().catch(() => new Notice(tr77("\u987A\u5E8F\u4FDD\u5B58\u5931\u8D25\uFF0C\u8BF7\u68C0\u67E5\u914D\u7F6E\u76EE\u5F55\u6743\u9650", "Could not save the order. Check folder permissions.")));
     };
@@ -1878,7 +2201,10 @@ var Explorer = class extends ItemView {
     } else this.drawIcon(row, f, active);
     const name = top && folder && f.isRoot() ? this.app.vault.getName() : folder ? f.name : visibleName(f, this.s.suffix);
     row.createSpan({ cls: "fm77-name", text: name });
-    if ((this.query || this.flat) && !top && f.parent !== this.root) row.createSpan({ cls: "fm77-path", text: f.parent.path });
+    if ((this.query || this.flat) && !top && f.parent !== this.root) {
+      const path=row.createSpan({cls:"fm77-path",text:f.parent.path});
+      path.onclick=e=>{e.stopPropagation();this.jump77(f.parent)};
+    }
     const manual = !top && !this.query && !this.flat && this.sortRule77().by === "manual";
 
     row.oncontextmenu = (e) => {
@@ -1898,6 +2224,7 @@ var Explorer = class extends ItemView {
     };
     row.onclick = async (e) => {
 
+      if(folder){clearTimeout(this.clickTimer77);this.pending77=null}
       if (top && folder) {
         if (Date.now() < (this.blockClick || 0)) return;
         this.select(f);
@@ -1914,12 +2241,14 @@ var Explorer = class extends ItemView {
           for (const child of this.opened) if (child === f || child.path.startsWith(f.path + "/")) this.opened.delete(child);
           if (!this.opened.size) this.bulk = false;
         } else this.opened.add(f);
+        this.recentFolder77=this.opened.has(f)?f:f.parent;
         this.render77();
         this.focusEntry(f);
         this.list.querySelector(":focus")?.scrollIntoView({ block: "nearest" });
         return;
       }
       if (e.shiftKey || e.altKey) {
+        clearTimeout(this.clickTimer77);this.pending77=null;
         const visible = Array.from((top ? this.left : this.list).querySelectorAll(".fm77-file"), (r) => r.entry);
         const a = visible.indexOf(this.anchor), b = visible.indexOf(f);
         if (a < 0) this.chosen.clear();
@@ -1937,7 +2266,7 @@ var Explorer = class extends ItemView {
       this.anchor = f;
       this.highlight();
       try {
-        await this.p.openEntry(f, e.ctrlKey || e.metaKey);
+        await this.click77(f,e);
       } catch {
         new Notice(tr77("\u65E0\u6CD5\u6253\u5F00\u6587\u4EF6\uFF0C\u53EF\u901A\u8FC7\u53F3\u952E\u5728\u7CFB\u7EDF\u4E2D\u663E\u793A", "Could not open the file. Right-click to reveal it in the system file manager."));
       }
@@ -2008,11 +2337,16 @@ var Explorer = class extends ItemView {
       } else this.opened = openPath(first, this.root);
     }
     host.toggleClass("fm77-lines", this.s.lines);
+    const focused=host.ownerDocument.activeElement;
+    const activeList=focused?.closest(".fm77-list");
+    const previousEntry=activeList&&host.contains(activeList)?focused.entry:null;
     const y = this.list.scrollTop, x = this.left.scrollTop;
     this.left.empty();
     this.list.empty();
     const tops = this.notebooks();
     if (!tops.includes(this.root)) this.root = tops[0] || base;
+    const current=this.app.workspace.getActiveFile()?.parent;
+    this.crumbs77(this.opened.has(current)?current:this.s.single&&!this.bulk?this.opened.values().next().value||current:this.recentFolder77||current);
     const files = this.s.showFiles ? base.children.filter((f) => !dir(f) && !f.name.startsWith(".")).sort((a, b) => compare(this.s, a, b)) : [];
     const groups = this.s.filesFirst ? [files, tops] : [tops, files];
     for (const f of groups[0]) this.row(this.left, f, 0, true);
@@ -2044,7 +2378,17 @@ var Explorer = class extends ItemView {
       }
     }
     const draw = (folder, parent, depth) => {
-      const entries = this.ordered77(folder,flat ? found : folder.children.filter(f=>!f.name.startsWith(".")),flat);
+      // Reuse sorted lists for large static folders. Stat-based sorts stay live.
+      const cacheable=!flat&&folder.children.length>150&&["name","type","manual"].includes(rule.by);
+      const key77=[rule.by,rule.desc,this.s.typed,this.s.filesFirst,folder.path].join("|");
+      const order=this.s.manual77["/"+folder.path];
+      const cached=cacheable&&this.orderCache77.get(folder);
+      let entries;
+      if(cached&&cached.key===key77&&cached.order===order)entries=cached.entries;
+      else{
+        entries=this.ordered77(folder,flat ? found : folder.children.filter(f=>!f.name.startsWith(".")),flat);
+        if(cacheable)this.orderCache77.set(folder,{entries,key:key77,order});
+      }
       if (!entries.length) parent.createDiv({ cls: "fm77-empty", text: flat ? tr77("\u6CA1\u6709\u5339\u914D\u7684\u9879\u76EE", "No matches") : tr77("\u7A7A\u6587\u4EF6\u5939", "Empty folder") });
       const key = flat ? "flat" : folder;
       let limit = this.pages.get(key) || 80;
@@ -2060,9 +2404,12 @@ var Explorer = class extends ItemView {
       for (const f of entries.slice(0, limit)) {
         if ((!manual || flat) && previous && dir(previous) !== dir(f)) parent.createDiv({ cls: "fm77-divider", attr: { role: "separator" } });
         previous = f;
-        this.row(parent, f, depth);
-        if (!flat && dir(f) && this.opened.has(f)) {
-          const branch=parent.createDiv("fm77-branch");
+        const expanded=!flat&&dir(f)&&this.opened.has(f);
+        const group=expanded&&this.s.sticky77?parent.createDiv("fm77-group"):parent;
+        const row=this.row(group,f,depth);
+        if(expanded){
+          if(group!==parent)row.style.setProperty("--level77",Math.min(2,depth));
+          const branch=group.createDiv("fm77-branch");
           branch.folder77=f;
           draw(f,branch,depth+1);
         }
@@ -2076,6 +2423,10 @@ var Explorer = class extends ItemView {
     this.highlight();
     this.list.scrollTop = y;
     this.left.scrollTop = x;
+    if(previousEntry){
+      const matched=Array.from(activeList.querySelectorAll(".fm77-row")).find(r=>r.entry===previousEntry);
+      (matched||activeList).focus({preventScroll:true});
+    }
   }
 };
 var bundledIcons = require("./bundledIcons.json");
