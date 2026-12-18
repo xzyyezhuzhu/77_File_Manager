@@ -1,4 +1,4 @@
-.workspace-leaf-content[data-type="77-file-manager"] .view-content.fm77 {
+.workspace-leaf-content[data-type="zhuzhu"] .view-content.fm77 {
  display:flex; flex-flow:row nowrap; padding:0;overflow:hidden;height:100%;font-size:var(--nav-item-size,14px);--fm77-accent:var(--text-accent);
 }
 .fm77-left,.fm77-right {display:flex;flex-direction:column;min-width:0;overflow:hidden;flex:1;background:var(--background-primary)}

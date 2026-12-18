@@ -7,7 +7,7 @@
 ## 安装
 
 1. 使用 Obsidian 桌面版 1.15.1 或更高版本。
-2. 从同一个 Release 下载 main.js、manifest.json 和 styles.css，放进笔记库的 `.obsidian/plugins/77-file-manager/`。
+2. 从同一个 Release 下载 main.js、manifest.json 和 styles.css，放进笔记库的 `.obsidian/plugins/zhuzhu/`。
 3. 重启 Obsidian，在「设置 → 第三方插件」中启用 77 File Manager。点击左侧的文件夹按钮打开。
 
 ## 常用操作
@@ -19,3 +19,7 @@
 - **系统集成**。支持 VS Code、系统默认应用和关闭时最小化。macOS 通过 osascript 查询 AppKit，Windows 使用 PowerShell 和 Electron 查询应用图标。外部文件可能运行程序，请只打开可信文件。栏宽和外部打开确认偏好按设备保存。
 
 图标库可离线使用，无需额外社区插件。原创代码使用 [MIT 许可证](LICENSE)，第三方组件请参阅 [NOTICE.txt](NOTICE.txt) 和 [LICENSE-VRP.txt](LICENSE-VRP.txt)。
+
+### 从预览版迁移
+
+如果原目录名是 `77-file-manager`，请先退出 Obsidian，将目录改名为 `zhuzhu`，再替换三个文件。保留原有的 `data.json`，重启后重新启用插件，避免同时启用两份。

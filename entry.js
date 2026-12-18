@@ -1,5 +1,5 @@
 var { Plugin, TextFileView, ItemView, PluginSettingTab, Setting, Notice, Menu, Modal, Platform, getIcon, setIcon, TFolder } = require("obsidian");
-var ID = "77-file-manager";
+var ID = "zhuzhu";
 var NAME = "77 File Manager";
 var swatches = ["#4083d3", "#166cae", "#9657c9", "#e75f74", "#b68446", "#11aa99", "#7b89a2", "#cc538c", "#6270d6", "#de872d", "#66a04d", "#298da8"];
 function autoColor(name) {
@@ -521,7 +521,7 @@ var Manager = class extends Plugin {
     this.setupTabs77();
     this.app.workspace.onLayoutReady(async () => {
       this.warmIcons77();
-      if (!stored && this.app.plugins.getPlugin(ID)) {
+      if (!stored && this.app.plugins.getPlugin(this.manifest.id)) {
         await this.openView();
         await this.saveData(this.s);
       }
@@ -549,7 +549,7 @@ var Manager = class extends Plugin {
   }
   initWidth77() {
     const base = this.app.vault.adapter.getBasePath?.() || this.app.appId;
-    this.widthKey77 = base && "77-file-manager:left-px:" + base;
+    this.widthKey77 = base && "zhuzhu:left-px:" + base;
     try {
       const px = Number(this.widthKey77 && localStorage.getItem(this.widthKey77));
       if (Number.isFinite(px) && px >= 88 && px <= 2000) this.leftPx77 = px;
@@ -570,7 +570,7 @@ var Manager = class extends Plugin {
   }
   get silentKey77() {
     const base = this.app.vault.adapter.getBasePath?.() || this.app.appId;
-    return base ? "77-file-manager:no-external-confirm:" + base : null;
+    return base ? "zhuzhu:no-external-confirm:" + base : null;
   }
   get silent77() {
     try {
@@ -621,7 +621,7 @@ var Manager = class extends Plugin {
   }
   preferences() {
     this.app.setting.open();
-    this.app.setting.openTabById(ID);
+    this.app.setting.openTabById(this.manifest.id);
   }
   async openView() {
     const w = this.app.workspace;

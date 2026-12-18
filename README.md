@@ -9,7 +9,7 @@ Browse your Obsidian vault in two panes. Keep top-level folders on the left, exp
 Requires Obsidian desktop 1.15.1 or newer. Designed for macOS and Windows. No additional community plugin is required.
 
 1. Download **main.js**, **manifest.json** and **styles.css** from the same release.
-2. Place the three files in your vault under `.obsidian/plugins/77-file-manager/`.
+2. Place the three files in your vault under `.obsidian/plugins/zhuzhu/`.
 3. Restart Obsidian and enable **77 File Manager** in **Settings → Community plugins**.
 4. Click the folders icon in the ribbon. The interface starts in Chinese. Open the plugin settings and press **English** in the first row to switch languages.
 
@@ -42,3 +42,7 @@ Use Node.js 20 and npm. Run `npm ci`, then `npm run build`. Copy the generated `
 ## License
 
 Original code © 2026 77, released under the [MIT License](LICENSE). Third-party works retain their respective licenses. See [third-party notices](NOTICE.txt) and [Huawei VRP Syntax license](LICENSE-VRP.txt).
+
+### Migrating from a preview build
+
+If your folder is named `77-file-manager`, close Obsidian and rename it to `zhuzhu` before replacing the three files. Keep your `data.json` and enable the new ID. Do not enable both copies.
