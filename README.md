@@ -2,16 +2,19 @@
 
 Browse your Obsidian vault in two panes. Keep top-level folders on the left, explore their contents on the right, and open notes in the editor without losing your place.
 
-[简体中文](README_CN.md) · [Download 1.0.3](https://github.com/xzyyezhuzhu/77_File_Manager/releases/tag/1.0.3) · [Report an issue](https://github.com/xzyyezhuzhu/77_File_Manager/issues)
+[简体中文](README_CN.md) · [Download 1.0.4](https://github.com/xzyyezhuzhu/77_File_Manager/releases/tag/1.0.4) · [Report an issue](https://github.com/xzyyezhuzhu/77_File_Manager/issues)
 
 ## Get started
 
 Requires Obsidian desktop 1.15.1 or newer. Designed for macOS and Windows. No additional community plugin is required.
 
+In **Settings → Community plugins → Browse**, search for **77 File Manager**, then select **Install** and **Enable**. Click the folders icon in the ribbon to open it. To switch languages, select **English** in the first row of the plugin settings.
+
+### Manual installation
+
 1. Download **main.js**, **manifest.json** and **styles.css** from the same release.
 2. Place the three files in your vault under `.obsidian/plugins/zhuzhu/`.
 3. Restart Obsidian and enable **77 File Manager** in **Settings → Community plugins**.
-4. Click the folders icon in the ribbon. The interface starts in Chinese. Open the plugin settings and press **English** in the first row to switch languages.
 
 ## Organize a vault
 

@@ -1,14 +1,18 @@
 # 77 File Manager
 
-[English](README.md) · [下载 1.0.3](https://github.com/xzyyezhuzhu/77_File_Manager/releases/tag/1.0.3)
+[English](README.md) · [下载 1.0.4](https://github.com/xzyyezhuzhu/77_File_Manager/releases/tag/1.0.4)
 
 为 macOS 和 Windows 上的 Obsidian 设计的双栏文件管理器。左栏保留一级目录与根目录文件，右栏逐层展开。打开笔记时，目录仍留在原位。
 
 ## 安装
 
-1. 使用 Obsidian 桌面版 1.15.1 或更高版本。
-2. 从同一个 Release 下载 main.js、manifest.json 和 styles.css，放进笔记库的 `.obsidian/plugins/zhuzhu/`。
-3. 重启 Obsidian，在「设置 → 第三方插件」中启用 77 File Manager。点击左侧的文件夹按钮打开。
+需要 Obsidian 桌面版 1.15.1 或更高版本。在「设置 → 第三方插件 → 浏览」搜索 **77 File Manager**，点击「安装」并启用，然后点击左侧的文件夹按钮打开。
+
+### 手动安装
+
+1. 从同一个 Release 下载 `main.js`、`manifest.json` 和 `styles.css`。
+2. 将三个文件放进笔记库的 `.obsidian/plugins/zhuzhu/` 目录。
+3. 重启 Obsidian，在「设置 → 第三方插件」中启用 **77 File Manager**。
 
 ## 常用操作
 
