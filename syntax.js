@@ -19,7 +19,7 @@ const common=new Set("interface ip ipv6 route router bgp ospf address descriptio
 const ios=new Set("configure terminal enable no end exit switchport spanning-tree access-list hostname running-config line vty login version copy write memory encapsulation dot1q neighbor redistribute remote-as passive-interface route-map match set duplex speed channel-group service username password logging snmp-server crypto standby vrf".split(" "));
 // Network uses independent color slots so VRP and programming themes stay unchanged.
 const {isIP}=require("net");
-const addresses=/(?:\b(?:[a-f\d]{2}[:-]){5}[a-f\d]{2}\b|\b(?:[a-f\d]{4}[.:-]){2}[a-f\d]{4}\b)|(?<![\w:])(?:[a-f\d]{0,4}:){2,7}[a-f\d]{0,4}(?:\/\d{1,3})?(?![\w:])|\b(?:\d{1,3}\.){3}\d{1,3}(?:\/\d{1,2})?\b|\b(?:\d{0,3}(?:ge|gige|gigabitethernet)|tengigabitethernet|xgigabitethernet|fastethernet|ethernet|bridge-aggregation|route-aggregation|eth-trunk|loopback|port-channel|vlanif|vlan-interface|gi|te|xge|eth|fa)\s*\d+(?:[/:.]\d+)*|\b(?:administratively\s+down|not\s+connected|link\s+down|shut\s+down)\b|\b[\w-]+\b/gi;
+const addresses=/(?:\b(?:[a-f\d]{2}[:-]){5}[a-f\d]{2}\b|\b(?:[a-f\d]{4}[.:-]){2}[a-f\d]{4}\b)|(?<![\w:])(?:[a-f\d]{0,4}:){2,7}[a-f\d]{0,4}(?:\/\d{1,3})?(?![\w:])|\b(?:\d{1,3}\.){3}\d{1,3}(?:\/\d{1,2})?\b|\b(?:\d{0,3}(?:ge|gige|gigabitethernet)|tengigabitethernet|xgigabitethernet|fastethernet|ethernet|bridge-aggregation|bri|route-aggregation|eth-trunk|loopback|port-channel|vlanif|vlan-interface|gi|te|xge|eth|fa)\s*\d+(?:[/:.]\d+)*|\b(?:administratively\s+down|not\s+connected|link\s+down|shut\s+down)\b|\b[\w-]+\b/gi;
 const rules=[
   "no not undo shutdown shut down disable disabled disconnected disconnect disallowed discard discarded deny denied reject rejected administratively unknown fault block blocked refused problem error errors err failed fail failure inactive unreachable timeout reset red warning critical invalid closed idle lost drop dropped warnings alerts delete unassigned notconnect disallow",
   "ip ipv4 ipv6 bgp ibgp ebgp ospf ospfv3 rip ripng eigrp static odr unr isis is-is pim pim-sm pim-dm igmp icmp icmpv6 tcp udp gre esp ah isakmp arp arpa dhcp dhcpv6 dns ssh telnet ntp ftp snmp http https stp rstp mstp mpls ipsec vpn-instance vrf vrrp bfd ldp lacp vlan vxlan lldp tls sctp direct tftp cyan www radius tacacs smtp ppp fr framerelay frame-relay hdlc",
@@ -31,13 +31,13 @@ function network(text){
     const w=m[0].toLowerCase(),ip=w.split("/")[0];
     let k;
     if((w.includes(":")||w.includes("."))&&isIP(ip)||/^(?:[a-f\d]{2}[:-]){5}[a-f\d]{2}$|^(?:[a-f\d]{4}[.:-]){2}[a-f\d]{4}$/.test(w))k=11;
-    else if(/^bridge-aggregation\s*\d/.test(w))k=15;
+    else if(/^(?:bridge-aggregation|bri)(?:\s*\d|$)/.test(w))k=12;
     else if(/^\d+$/.test(w)||/\s/.test(w)||/^[\da-z-]+[/.:\d]\d*(?:[/:.]\d+)+$/.test(w))k=12;
     else{
       const index=rules.findIndex(set=>set.has(w));
       if(index>=0)k=index+12;
       else if(/^pop\d$|^(?:bgp|ospf(?:v3)?|ripng|rip|eigrp|static|odr|unr|is-?is|pim|direct)-\d+$/.test(w))k=13;
-      else if(/^(?:gi|ge|eth|vlanif|loopback|bridge-aggregation|port-channel|gigabitethernet)\d+$/.test(w))k=12;
+      else if(/^(?:gi|ge|eth|vlanif|loopback|bridge-aggregation|bri|port-channel|gigabitethernet)\d+$/.test(w))k=12;
     }
     if(k)out.push([m.index,m.index+w.length,k]);
   }
@@ -78,4 +78,4 @@ function tokens(kind,grammar,scopes){
     return out;
   };
 }
-module.exports={language,tokens,labels};
+module.exports={language,tokens,labels,rules};

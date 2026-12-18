@@ -99,7 +99,7 @@ for(const [ext,mode,line] of [
  assert.ok(parts.length>0,mode);
  let end=0;
  for(const [a,b,k] of parts){
-   assert.ok(a>=end&&a<b&&b<=line.length&&k>=0&&k<16);
+   assert.ok(a>=end&&a<b&&b<=line.length&&k>=0&&k<15);
    end=b;
  }
 }
@@ -110,7 +110,7 @@ assert.deepEqual(syntax.tokens("network")("1".repeat(20000)),[]);
 console.log("Language selection and token boundaries passed");
 const sample77="192.168.0.1/24 2001:db8::1/64 ::1 00aa-bbcc-ddee 01:02:03:04:05:06 77 undo shutdown GigabitEthernet0/0/1 Bridge-Aggregation12 BGP OSPFv3 tcp vpn-instance UP connected enabled Established success not connected";
 const net77=syntax.tokens("network")(sample77);
-assert.deepEqual(net77.map(x=>x[2]),[11,11,11,11,11,12,12,12,12,15,13,13,13,13,14,14,14,14,14,12]);
+assert.deepEqual(net77.map(x=>x[2]),[11,11,11,11,11,12,12,12,12,12,13,13,13,13,14,14,14,14,14,12]);
 assert.deepEqual(syntax.tokens("network")("setup backup startup update"),[]);
 async function checkSystemTrash(){
   const instance=fixture().manager;
@@ -132,7 +132,7 @@ async function checkSystemTrash(){
   assert.equal(instance.undoStack77[1][0].systemOnly,true);
 }
 checkSystemTrash().then(()=>console.log("System trash refusal and undo limits passed"));
-const networkPalette = ["942192","ff9966","0080ff","99cc66","ffa678"];
+const networkPalette = ["942192","ff9966","0080ff","99cc66"];
 const themeCss = fs.readFileSync("styles.css","utf8");
 networkPalette.forEach((hex,slot) => {
   const matches=themeCss.split("\n").filter(line=>line.includes(".vrp77-"+(slot+11)+"{"));
@@ -140,5 +140,6 @@ networkPalette.forEach((hex,slot) => {
   assert.ok(matches[0].includes("color:#"+hex));
 });
 const colorLine="Bridge-Aggregation1 GigabitEthernet1/0/1 direct BGP-1 TFTP radius warnings unassigned";
-assert.deepEqual(syntax.tokens("network")(colorLine).map(x=>x[2]),[15,12,13,13,13,13,12,12]);
+assert.deepEqual(syntax.tokens("network")(colorLine).map(x=>x[2]),[12,12,13,13,13,13,12,12]);
 console.log("Network palette and interface groups passed");
+assert.deepEqual(syntax.tokens("network")("Bri12 BRIDGE-Aggregation 5 bri1/2 Bri Bridge-Aggregation").map(t=>t[2]),[12,12,12,12,12]);

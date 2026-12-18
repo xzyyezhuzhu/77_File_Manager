@@ -31,7 +31,7 @@ var { EditorState, Compartment } = require("@codemirror/state");
 var { history, historyKeymap, defaultKeymap, indentWithTab } = require("@codemirror/commands");
 var tm = require("vscode-textmate");
 var onig = require("vscode-oniguruma");
-var scopes = require("./scopes.json").concat(["net.address","net.action","net.protocol","net.success","net.bridge"]);
+var scopes = require("./scopes.json").concat(["net.address","net.action","net.protocol","net.success"]);
 var marks = new Map(scopes.map((s, i) => [s, Decoration.mark({ class: "vrp77-" + i })]));
 async function grammar77() {
   const bytes = require("vscode-oniguruma/release/onig.wasm");
@@ -52,6 +52,96 @@ async function grammar77() {
   } };
 }
 const syntax = require("./syntax");
+const netGroups77=[
+  [13,"协议与服务","Protocols and services",[...syntax.rules[1],"pop"].sort()],
+  [11,"地址","Addresses",["ipv4-address","ipv6-address","mac-address"]],
+  [12,"数字、接口与状态","Numbers, interfaces and states",["numbers","interfaces",...[...syntax.rules[0]].sort()]],
+  [14,"正常与成功状态","Positive states",[...syntax.rules[2]].sort()]
+];
+const netKeys77=new Set(netGroups77.flatMap(g=>g[3]));
+function netKey77(text,k){
+  const w=text.toLowerCase();
+  if(k===11)return /^(?:[a-f\d]{2}[:-]){5}|^(?:[a-f\d]{4}[.:-]){2}[a-f\d]{4}$/.test(w)?"mac-address":w.includes(":")?"ipv6-address":"ipv4-address";
+  if(k===12&&/^\d+$/.test(w))return "numbers";
+  if(k===12&&(/\d/.test(w)||w==="bri"||w==="bridge-aggregation"))return "interfaces";
+  if(k===13)return w.replace(/-\d+$/,"").replace(/^pop\d$/,"pop");
+  return w==="link down"?"down":w.split(/\s/)[0];
+}
+function netStyle77(p){
+  const style=document.head.createEl("style");
+  p.register(()=>style.remove());
+  p.applyNetwork77=()=>{
+    const selectors=p.s.netOff77.filter(k=>netKeys77.has(k)).map(k=>".fm77-key-"+k);
+    style.textContent=selectors.length?selectors.join(",")+"{color:inherit!important}":"";
+  };
+  p.applyNetwork77();
+}
+function networkPanel77(host,p){
+  const details=host.createEl("details",{cls:"fm77-net"});
+  details.createEl("summary",{text:tr77("Network 高亮控制面板","Network highlighting")});
+  const panel=details.createDiv();
+  const names={"ipv4-address":"IPv4","ipv6-address":"IPv6","mac-address":"MAC",numbers:tr77("数字","Numbers"),interfaces:tr77("接口（含 Bri）","Interfaces incl. Bri")};
+  details.ontoggle=()=>{
+    if(!details.open||panel.childElementCount)return;
+    panel.createEl("p",{text:tr77("点击关键词可单独关闭或恢复颜色。关闭 ip 只影响单词，不影响 IP 地址。","Click a keyword to toggle its color. The word ip is separate from IP addresses.")});
+    const bar=panel.createDiv("fm77-net-bar");
+    const search=bar.createEl("input",{type:"search",placeholder:tr77("搜索关键词","Find a keyword")});
+    const reset=bar.createEl("button",{text:tr77("恢复默认","Reset")});
+    const off=new Set(p.s.netOff77),refresh=[];
+    const save=()=>{
+      p.s.netOff77=[...off];
+      p.applyNetwork77();
+      refresh.forEach(f=>f());
+      p.saveData(p.s).catch(err=>new Notice(err.message));
+    };
+    reset.onclick=()=>{off.clear();save()};
+    for(const [k,zh,en,words] of netGroups77){
+      const section=panel.createDiv("fm77-net-group");
+      section.style.setProperty("--net-tone",["#942192","#ff9966","#0080ff","#99cc66"][k-11]);
+      const title=section.createDiv("fm77-net-bar");
+      const label=title.createEl("strong");
+      const all=title.createEl("button");
+      all.onclick=()=>{
+        const enable=words.some(w=>off.has(w));
+        for(const w of words)enable?off.delete(w):off.add(w);
+        save();
+      };
+      const chips=section.createDiv("fm77-net-chips");
+      const buttons=words.map(w=>{
+        const b=chips.createEl("button",{text:names[w]||w,attr:{"data-word":w}});
+        b.onclick=()=>{if(off.has(w))off.delete(w);else off.add(w);save()};
+        return b;
+      });
+      refresh.push(()=>{
+        const on=words.filter(w=>!off.has(w)).length;
+        label.setText(tr77(zh,en)+" · "+on+"/"+words.length);
+        all.setText(on===words.length?tr77("关闭整组","Disable group"):tr77("开启整组","Enable group"));
+        const q=search.value.trim().toLowerCase();
+        let shown=0;
+        buttons.forEach((b,i)=>{
+          b.setAttribute("aria-pressed",String(!off.has(words[i])));
+          b.hidden=!(words[i]+" "+b.textContent.toLowerCase()).includes(q);
+          if(!b.hidden)shown++;
+        });
+        section.hidden=!shown;
+      });
+    }
+    search.oninput=()=>refresh.forEach(f=>f());
+    search.oninput();
+  };
+}
+
+
+function networkMarks77(Dec,prefix){
+  const cache=new Map();
+  return (k,word)=>{
+    const id=netKey77(word,k);
+    const key=k+"-"+id;
+    if(!cache.has(key))cache.set(key,Dec.mark({class:prefix+"vrp77-"+k+" fm77-key-"+id}));
+    return cache.get(key);
+  };
+}
+const plainMark77=networkMarks77(Decoration,"");
 const paints77 = (kind,g) => syntax.tokens(kind,g,scopes);
 function visible77(view, kind, grammar) {
   const ranges = [], doc = view.state.doc;
@@ -64,7 +154,7 @@ function visible77(view, kind, grammar) {
       const line=doc.line(i);
       if(line.length>16384||i<start&&["vrp","network","cisco"].includes(kind))continue;
       const parts=paint(line.text);
-      if(i>=start)for(const [a,b,k] of parts)ranges.push(marks.get(scopes[k]).range(line.from+a,line.from+b));
+      if(i>=start)for(const [a,b,k] of parts)ranges.push((k>=11?plainMark77(k,line.text.slice(a,b)):marks.get(scopes[k])).range(line.from+a,line.from+b));
     }
   }
   return Decoration.set(ranges);
@@ -91,7 +181,7 @@ function markdown77(p){
       for(const [a,b,k] of paint(line)){
         if(++count>12000)return;
         const span=el.ownerDocument.createElement("span");
-        span.className="vrp77-"+k;
+        span.className="vrp77-"+k+(k>=11?" fm77-key-"+netKey77(line.slice(a,b),k):"");
         span.textContent=line.slice(a,b);
         frag.append(line.slice(pos,a),span);
         pos=b;
@@ -103,6 +193,7 @@ function markdown77(p){
   // Obsidian Markdown editors require the host's own CodeMirror classes.
   const hostModule="@codemirror/view";
   const cm=require(hostModule);
+  const liveMark=networkMarks77(cm.Decoration,"fm77-live ");
   const marks=scopes.map((_,i)=>cm.Decoration.mark({class:"fm77-live vrp77-"+i}));
   p.registerEditorExtension(cm.ViewPlugin.fromClass(class {
     constructor(view){
@@ -145,7 +236,7 @@ function markdown77(p){
           }
           if(n<start||!block?.kind)continue;
           if(block.kind==="vrp"&&!p.grammar77&&!p.loading77)p.ensureGrammar77().then(()=>{if(view.dom.isConnected)view.dispatch({})});
-          for(const [a,b,k] of paints77(block.kind,p.grammar77)(text))out.push(marks[k].range(l.from+a,l.from+b));
+          for(const [a,b,k] of paints77(block.kind,p.grammar77)(text))out.push((k>=11?liveMark(k,text.slice(a,b)):marks[k]).range(l.from+a,l.from+b));
         }
         last=end;
       }
@@ -166,6 +257,9 @@ var Plain77 = class extends TextFileView {
       for(const l of this.app.workspace.getLeavesOfType(TEXT_ID))l.view.wrap77?.();
       owner.saveData(owner.s);
     };
+    this.label77=this.contentEl.createSpan({text:tr77("纯文本编辑器","Plain text editor")});
+    this.label77.hidden=true;
+    this.label77.id="fm77-label-"+crypto.randomUUID();
     this.options77 = new Compartment();
     this.area77 = new EditorView({ parent: this.contentEl, state: this.state77("") });
     this.warning77 = this.contentEl.createDiv("fm77-warning");
@@ -205,7 +299,7 @@ var Plain77 = class extends TextFileView {
       highlightActiveLineGutter(),
       EditorState.readOnly.of(!!this.unsafe77),
       EditorView.editable.of(!this.unsafe77),
-      EditorView.contentAttributes.of({ "aria-label": tr77("\u7EAF\u6587\u672C\u7F16\u8F91\u5668", "Plain text editor"), spellcheck: "false", autocapitalize: "off", autocomplete: "off", autocorrect: "off" }),
+      EditorView.contentAttributes.of({ "aria-labelledby": this.label77.id, spellcheck: "false", autocapitalize: "off", autocomplete: "off", autocorrect: "off" }),
       keymap.of([{ key: "Mod-s", run: () => {
         if (!this.unsafe77) this.save().catch((err) => new Notice(err.message));
         return true;
@@ -454,7 +548,7 @@ function confirmExternal77(owner, file) {
 }
 var iconKey = (f) => dir(f) ? "folder" : "ext:" + fileType(f);
 var iconLabel = (f) => dir(f) ? tr77("\u5168\u90E8\u4E8C\u7EA7\u53CA\u4EE5\u4E0B\u6587\u4EF6\u5939", "All nested folders") : f.extension ? tr77("\u6240\u6709 .", "All .") + fileType(f) + tr77(" \u6587\u4EF6", " files") : tr77("\u5168\u90E8\u65E0\u540E\u7F00\u6587\u4EF6", "All files without an extension");
-var defaults = { sticky77:true, lang77:'auto', transferNotice77: true, tabIcons77: true, locale77: "zh", external77: true, vrp77: true, typeIcons: {}, textEnabled: true, autoSave77: true, wrap77: true, textExt: "txt json jsonl xml xsd yaml yml log conf cfg ini vrp py c h cpp hpp java js ts sh cisco ios network", mode: "custom", customMap: {}, single: true, showFiles: true, colors: {}, order: [], width: 40, height: 34, icons: true, suffix: true, typed: true, filesFirst: true, marks: true, lines: true, code: true, follow: false, macMin: true, winMin: false };
+var defaults = { lang77:'auto', transferNotice77: true, tabIcons77: true, locale77: "zh", external77: true, vrp77: true, typeIcons: {}, textEnabled: true, autoSave77: true, wrap77: true, textExt: "txt json jsonl xml xsd yaml yml log conf cfg ini vrp py c h cpp hpp java js ts sh cisco ios network", mode: "custom", customMap: {}, single: true, showFiles: true, colors: {}, order: [], width: 40, height: 34, icons: true, suffix: true, typed: true, filesFirst: true, marks: true, lines: true, code: true, follow: false, macMin: true, winMin: false };
 var cmp = new Intl.Collator("zh-CN", { numeric: true, sensitivity: "base" }).compare;
 var dir = (f) => f instanceof TFolder;
 function compare(s, a, b) {
@@ -611,6 +705,9 @@ var Manager = class extends Plugin {
   async onload() {
     const stored = await this.loadData();
     this.s = { ...defaults, ...stored, typeIcons: { ...stored?.typeIcons } };
+    this.s.netOff77=Array.isArray(stored?.netOff77)?stored.netOff77.filter(w=>netKeys77.has(w)):[];
+    netStyle77(this);
+    delete this.s.sticky77;
     delete this.s.replace77;
     delete this.s.window77;
     english77 = this.s.locale77 === "en";
@@ -862,7 +959,7 @@ var Manager = class extends Plugin {
       english77 = this.s.locale77 === "en";
       for (const update of this.labels77) update();
       for (const { view } of this.app.workspace.getLeavesOfType(TEXT_ID)) {
-        view.area77?.contentDOM.setAttribute("aria-label", tr77("纯文本编辑器", "Plain text editor"));
+        view.label77?.setText(tr77("纯文本编辑器","Plain text editor"));
         view.updateWarning77?.();view.wrap77?.();
       }
       this.readIcons();
@@ -1594,7 +1691,7 @@ var Preferences = class extends PluginSettingTab {
       this.display();
     }));
     guide77(host);
-    toggle("sticky77",tr77("滚动时固定展开的文件夹","Keep expanded folders in view"));
+    networkPanel77(host,p);
     new Setting(host).setName(tr77("\u4E00\u7EA7\u76EE\u5F55\u56FE\u6807", "Top-level folder icons")).setDesc(tr77("自定义模式按文件夹名称推荐图标，未匹配时显示普通文件夹。右键可指定 SVG。额外 SVG 放入插件目录下的 icons 文件夹。", "Custom mode suggests icons by name and falls back to a folder. Right-click to choose an SVG. Add SVGs under icons in the plugin folder.")).addDropdown((t) => t.addOption("custom", tr77("\u81EA\u5B9A\u4E49\u6A21\u5F0F", "Custom icons")).addOption("books", tr77("\u7B14\u8BB0\u672C\u6A21\u5F0F", "Notebooks")).setValue(s.mode).onChange((v) => {
       s.mode = v;
       p.changed();
@@ -1792,7 +1889,7 @@ var Explorer = class extends ItemView {
     this.nav77=right.createDiv("fm77-crumbs");
     this.list = right.createDiv("fm77-list");
     this.wireTransfer77(host,base);
-    action(a,"undo-2",tr77("撤销文件操作","Undo file operation"),()=>this.p.undo77());
+    this.wireKeys77(host);
     this.left.tabIndex=this.list.tabIndex=0;
     this.left.oncontextmenu = (e) => this.p.blankMenu(e, base);
     this.list.oncontextmenu = (e) => this.p.blankMenu(e, e.target.closest(".fm77-branch")?.folder77 || this.root);
@@ -2354,12 +2451,85 @@ var Explorer = class extends ItemView {
     }
     return row;
   }
+  wireKeys77(host){
+    const doc=host.ownerDocument,win=doc.defaultView;
+    let owner=null,frame=0;
+    const release=()=>{
+      owner=null;
+      if(frame)win.cancelAnimationFrame(frame);
+      frame=0;
+    };
+    this.register(release);
+    const rowFor=()=>owner&&([...host.querySelectorAll(".fm77-row")].find(r=>r.entry===owner.entry));
+    const eligible=target=>target===doc.body||target===doc.documentElement||
+      !!target?.closest?.(".workspace-leaf-content .view-content, .workspace-leaf-content[data-type='pdf'], .workspace-leaf-content[data-type='excalidraw']");
+    const restore=()=>{
+      if(!owner||frame)return;
+      frame=win.requestAnimationFrame(()=>{
+        frame=0;
+        if(!owner||host.contains(doc.activeElement)||!doc.hasFocus()||doc.querySelector(".modal-container,.menu")||!eligible(doc.activeElement))return;
+        const row=rowFor();
+        if(row?.isShown())row.focus({preventScroll:true});
+        else release();
+      });
+    };
+    this.holdRow77=row=>{owner={entry:row.entry}};
+    // A viewer can focus itself again after its document or canvas loads.
+    // Explicit pointer interaction always hands control back to that viewer.
+    this.registerDomEvent(win,"pointerdown",e=>{
+      release();
+      if(!host.contains(e.target))this.lastClick77=null;
+    },true);
+    this.registerDomEvent(win,"focusin",e=>{
+      if(!owner)return;
+      if(host.contains(e.target)){
+        if(e.target.entry)owner.entry=e.target.entry;
+        else if(e.target!==this.list&&e.target!==this.left)release();
+      }else if(eligible(e.target))restore();
+      else release();
+    },true);
+    this.registerDomEvent(host,"focusout",()=>{if(owner)restore()});
+    this.registerDomEvent(win,"keydown",e=>{
+      if(!owner)return;
+      if(!/^Arrow(Left|Right|Up|Down)$/.test(e.key)||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||e.isComposing){
+        release();return;
+      }
+      if(host.contains(e.target))return;
+      if(!eligible(e.target)||doc.querySelector(".modal-container,.menu")){release();return}
+      const row=rowFor();
+      if(!row?.isShown()){release();return}
+      e.preventDefault();e.stopImmediatePropagation();
+      row.focus({preventScroll:true});
+      row.onkeydown(e);
+    },true);
+    for(const list of [this.left,this.list]){
+      this.registerDomEvent(list,"click",e=>{
+        if(e.button!==0||e.target.closest(".fm77-row,button,a,input,.clickable-icon"))return;
+        this.chosen.clear();
+        this.anchor=null;
+        this.highlight();
+        list.focus({preventScroll:true});
+      });
+      this.registerDomEvent(list,"keydown",e=>{
+        if(e.target!==list||!/^Arrow(Left|Right|Up|Down)$/.test(e.key)||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return;
+        e.preventDefault();e.stopPropagation();
+        const box=list.getBoundingClientRect();
+        const first=[...list.querySelectorAll(".fm77-row")].find(row=>{
+          const b=row.getBoundingClientRect();
+          return b.top>=box.top-1&&b.top<box.bottom;
+        })||list.querySelector(".fm77-row");
+        if(first)this.keyboardFocus77(first);
+        else if(list===this.list&&e.key==="ArrowLeft")this.keyboardFocus77([...this.left.querySelectorAll(".fm77-row")].find(r=>r.entry===this.root));
+      });
+    }
+  }
+
   keyboardFocus77(row) {
     if (!row) return;
     row.focus({preventScroll:true});
     row.scrollIntoView({block:"nearest",inline:"nearest"});
     // A sticky ancestor may cover the row even after scrollIntoView.
-    if (!this.s.sticky77 || !this.list.contains(row)) return;
+    if (!this.list.contains(row)) return;
     const box=this.list.getBoundingClientRect();
     let top=box.top;
     for(let branch=row.closest(".fm77-branch");branch;branch=branch.parentElement.closest(".fm77-branch")){
@@ -2374,7 +2544,7 @@ var Explorer = class extends ItemView {
     const find=(list,entry)=>Array.from(list.querySelectorAll(".fm77-row")).find(r=>r.entry===entry);
     this.lastClick77=null;
     if(right&&!dir(f)){
-      // Reuse the regular open path and return focus to the file for Left.
+      this.holdRow77(row);
       row.click();
       return;
     }
@@ -2520,7 +2690,7 @@ var Explorer = class extends ItemView {
         if ((!manual || flat) && previous && dir(previous) !== dir(f)) parent.createDiv({ cls: "fm77-divider", attr: { role: "separator" } });
         previous = f;
         const expanded=!flat&&dir(f)&&this.opened.has(f);
-        const group=expanded&&this.s.sticky77?parent.createDiv("fm77-group"):parent;
+        const group=expanded?parent.createDiv("fm77-group"):parent;
         const row=this.row(group,f,depth);
         if(expanded){
           if(group!==parent)row.style.setProperty("--level77",Math.min(2,depth));

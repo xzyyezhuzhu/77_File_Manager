@@ -20,10 +20,10 @@ In **Settings → Community plugins → Browse**, search for **77 File Manager**
 
 Open **Guide and demos** in settings for four offline animations. Expand a topic to collapse the previous one.
 
-- In the file list, press → to focus the first child in display order or open a file. Press ← to collapse the parent and focus it. Press ↑ or ↓ to move between visible rows.
+- In the file list, press → to focus the first child in display order or open a file. Press ← to collapse the parent and focus it. Press ↑ or ↓ to move between visible rows. Click the document to interact with it. Click empty list space and press an arrow to focus the first visible row.
 - Click to switch files immediately. Double-click to open a new tab. External apps control their own windows.
 - Click a filename in the header to locate it, or a path segment to jump to its folder. Expanded folders stay visible while scrolling.
-- Choose Auto, plain text or a persistent language in the text editor. Use `vrp`, `cisco` or `network` in Markdown fences.
+- Choose Auto, plain text or a persistent language in the text editor. Use `vrp`, `cisco` or `network` in Markdown fences. In Network highlighting, search for keywords and toggle them individually or by group. The word ip is independent of IP addresses. Bri and Bridge-Aggregation share the standard orange interface color.
 - Focus the list and press Cmd+Backspace or Ctrl+Delete. Use arrow keys and Enter to confirm, or Esc to cancel. Files go to system trash. Cmd/Ctrl+Z can restore small files from memory within this session, leaving the original in system trash. Restore folders or batches over 16 MiB from system trash. History is limited to 30 groups and 16 MiB of file contents.
 
 ## Organize a vault
