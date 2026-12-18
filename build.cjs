@@ -13,9 +13,17 @@ const icons = Object.assign({},
   require("./icons-9.json"),
   require("./icons-10.json")
 );
-const packed = Object.fromEntries(Object.entries(icons).map(([name, svg]) =>
-  [name, zlib.deflateRawSync(svg, {level: 9}).toString("base64")]
-));
+// Share repeated SVG markup within small blocks without inflating the full library.
+const names = Object.keys(icons);
+const packed = [];
+for (let i = 0; i < names.length; i += 32) {
+  const paths = names.slice(i, i + 32);
+  const content = JSON.stringify(paths.map(path => icons[path]));
+  const data = zlib.brotliCompressSync(content, {
+    params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 6 }
+  });
+  packed.push([paths, data.toString("base64")]);
+}
 const licenses = ["LICENSE", "NOTICE.txt", "LICENSE-VRP.txt"]
   .map(file => fs.readFileSync(file, "utf8")).join("\n");
 esbuild.build({

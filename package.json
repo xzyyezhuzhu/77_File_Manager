@@ -9,10 +9,11 @@
     "vscode-textmate": "^9.4.1"
   },
   "name": "zhuzhu",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "private": true,
   "license": "MIT",
   "scripts": {
-    "build": "node build.cjs"
+    "build": "node build.cjs",
+    "test": "npm run build && node test.cjs"
   }
 }

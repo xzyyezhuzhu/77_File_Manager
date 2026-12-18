@@ -783,9 +783,43 @@ var Manager = class extends Plugin {
         quitting = false;
       }, 15e3);
     };
+    // Only the title bar X requests minimization. A generic Windows close
+    // can also come from the taskbar, Alt+F4, or session shutdown.
+    const WM_NCLBUTTONDOWN = 0x00a1, HTCLOSE = 20;
+    let nativeXUntil = 0;
+    let hooked = false;
+    const canMinimize = () => !disposed && !quitting && this.s.winMin &&
+      Date.now() >= allowCloseUntil && !win.isDestroyed() && !win.isMinimized();
+    const titleClick = (event) => {
+      if (event.button !== 0 || !event.target?.closest?.(".titlebar-button.mod-close") ||
+          !canMinimize()) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      nativeXUntil = 0;
+      win.minimize();
+    };
+    if (Platform.isWin) {
+      window.addEventListener("click", titleClick, true);
+      // Native Windows frames bypass DOM clicks. Never replace another hook.
+      try {
+        if (win.hookWindowMessage && win.unhookWindowMessage &&
+            win.isWindowMessageHooked?.(WM_NCLBUTTONDOWN) === false) {
+          win.hookWindowMessage(WM_NCLBUTTONDOWN, (param) => {
+            nativeXUntil = param?.[0] === HTCLOSE && param[1] === 0 && this.s.winMin
+              ? Date.now() + 1500 : 0;
+          });
+          hooked = true;
+        }
+      } catch { /* The custom title bar still works without native hooks. */ }
+    }
     const onClose = (event) => {
       pendingUntil = 0;
-      if (Platform.isMacOS ? !this.s.macMin || this.app.plugins.getPlugin("local-red-minimize") : !this.s.winMin) return;
+      if (Platform.isWin) {
+        const nativeX = Date.now() < nativeXUntil;
+        nativeXUntil = 0;
+        if (!nativeX || !canMinimize()) return;
+      }
+      if (Platform.isMacOS && (!this.s.macMin || this.app.plugins.getPlugin("local-red-minimize"))) return;
       if (disposed || quitting || Date.now() < allowCloseUntil || typeof event?.preventDefault !== "function") return;
       event.preventDefault();
       pendingUntil = Date.now() + 1e3;
@@ -805,7 +839,11 @@ var Manager = class extends Plugin {
       window.removeEventListener("beforeunload", onBeforeUnload, true);
       window.removeEventListener("unload", cleanup);
       app.removeListener("before-quit", onQuit);
-      if (!win.isDestroyed()) win.removeListener("close", onClose);
+      if (Platform.isWin) window.removeEventListener("click", titleClick, true);
+      if (!win.isDestroyed()) {
+        win.removeListener("close", onClose);
+        if (hooked) win.unhookWindowMessage(WM_NCLBUTTONDOWN);
+      }
     };
     this.register(cleanup);
     window.addEventListener("unload", cleanup);
@@ -1294,7 +1332,7 @@ var Preferences = class extends PluginSettingTab {
     toggle("suffix", tr77("\u663E\u793A\u5B8C\u6574\u6269\u5C55\u540D", "Show file extensions"), tr77("\u7ED8\u56FE\u6587\u4EF6\u663E\u793A\u4E3A .excalidraw\u3002\u5173\u95ED\u540E\u9690\u85CF\u6269\u5C55\u540D\u3002", "Drawings end in .excalidraw. Turn off to hide extensions."));
     toggle("single", tr77("\u540C\u7EA7\u53EA\u5C55\u5F00\u4E00\u4E2A\u6587\u4EF6\u5939", "Expand one folder per level"), tr77("\u6253\u5F00\u53E6\u4E00\u4E2A\u6587\u4EF6\u5939\u65F6\u81EA\u52A8\u6536\u8D77\u540C\u7EA7\u76EE\u5F55\uFF0C\u5173\u95ED\u540E\u53EF\u540C\u65F6\u5C55\u5F00\u591A\u4E2A\u3002", "Opening a folder collapses its siblings. Turn off to keep multiple folders open."));
     const legacy = Platform.isMacOS && this.app.plugins.getPlugin("local-red-minimize");
-    const desc = !p.closeNow ? tr77("\u5F53\u524D\u7A97\u53E3\u63A5\u53E3\u4E0D\u53EF\u7528\u3002", "Window controls are unavailable.") : legacy ? tr77("\u65E7\u7248\u5173\u95ED\u65F6\u6700\u5C0F\u5316\u6B63\u5728\u63A5\u7BA1\u3002\u505C\u7528\u65E7\u63D2\u4EF6\u540E\uFF0C\u6B64\u5F00\u5173\u751F\u6548\u3002", "Disable the previous minimize plugin to use this setting.") : tr77("\u6700\u5C0F\u5316\u4E3B\u7A97\u53E3\u3002\u9700\u8981\u5173\u95ED\u65F6\u53EF\u4F7F\u7528\u547D\u4EE4\u300C\u771F\u6B63\u5173\u95ED\u5F53\u524D\u5E93\u7A97\u53E3\u300D\u3002", "Minimize the main window. To close it, run \u201CClose vault window without minimizing\u201D.");
+    const desc = Platform.isWin && p.closeNow ? tr77("点击主窗口右上角 × 最小化。右键任务栏关闭或按 Alt+F4 可正常关闭。", "Click the main window’s × to minimize. Close from the taskbar or use Alt+F4 to close normally.") : !p.closeNow ? tr77("\u5F53\u524D\u7A97\u53E3\u63A5\u53E3\u4E0D\u53EF\u7528\u3002", "Window controls are unavailable.") : legacy ? tr77("\u65E7\u7248\u5173\u95ED\u65F6\u6700\u5C0F\u5316\u6B63\u5728\u63A5\u7BA1\u3002\u505C\u7528\u65E7\u63D2\u4EF6\u540E\uFF0C\u6B64\u5F00\u5173\u751F\u6548\u3002", "Disable the previous minimize plugin to use this setting.") : tr77("\u6700\u5C0F\u5316\u4E3B\u7A97\u53E3\u3002\u9700\u8981\u5173\u95ED\u65F6\u53EF\u4F7F\u7528\u547D\u4EE4\u300C\u771F\u6B63\u5173\u95ED\u5F53\u524D\u5E93\u7A97\u53E3\u300D\u3002", "Minimize the main window. To close it, run \u201CClose vault window without minimizing\u201D.");
     toggle(Platform.isMacOS ? "macMin" : "winMin", Platform.isMacOS ? tr77("\u5173\u95ED\u65F6\u6700\u5C0F\u5316\u5230 Dock", "Minimize to Dock on close") : tr77("\u5173\u95ED\u65F6\u6700\u5C0F\u5316\u5230\u4EFB\u52A1\u680F", "Minimize to taskbar on close"), desc);
     const details = this.containerEl.createEl("details", { cls: "fm77-advanced" });
     details.createEl("summary", { text: tr77("\u9AD8\u7EA7", "Advanced") });
@@ -2212,12 +2250,28 @@ function suggest77(name) {
 }
 initRules77();
 
-// Independent compressed SVGs. Only inflate requested icons, then reuse svgCache.
-function registerPack77(pack) {
-  for (const path of Object.keys(pack)) {
-    Object.defineProperty(stock, path, {enumerable:true, get() {
-      return require("zlib").inflateRawSync(Buffer.from(pack[path], "base64")).toString("utf8");
-    }});
+// Keep the picker index cheap. Decode only blocks used by visible icons.
+function registerPack77(blocks) {
+  const recent = new Map();
+  function readBlock(index) {
+    let values = recent.get(index);
+    if (values) {
+      recent.delete(index);
+    } else {
+      const bytes = Buffer.from(blocks[index][1], "base64");
+      values = JSON.parse(require("zlib").brotliDecompressSync(bytes).toString("utf8"));
+      if (recent.size >= 4) recent.delete(recent.keys().next().value);
+    }
+    recent.set(index, values);
+    return values;
   }
+  blocks.forEach(([paths], index) => {
+    paths.forEach((path, offset) => {
+      Object.defineProperty(stock, path, {
+        enumerable: true,
+        get: () => readBlock(index)[offset]
+      });
+    });
+  });
 }
 registerPack77(require("./packed-icons.json"));
