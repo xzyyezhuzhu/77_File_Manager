@@ -31,7 +31,7 @@ var { EditorState, Compartment } = require("@codemirror/state");
 var { history, historyKeymap, defaultKeymap, indentWithTab } = require("@codemirror/commands");
 var tm = require("vscode-textmate");
 var onig = require("vscode-oniguruma");
-var scopes = require("./scopes.json").concat(["net.address","net.action","net.protocol","net.success"]);
+var scopes = require("./scopes.json").concat(["net.address","net.action","net.protocol","net.success","net.bridge"]);
 var marks = new Map(scopes.map((s, i) => [s, Decoration.mark({ class: "vrp77-" + i })]));
 async function grammar77() {
   const bytes = require("vscode-oniguruma/release/onig.wasm");
@@ -488,31 +488,58 @@ var Manager = class extends Plugin {
   }
   setupNavigation77(){
     const w=this.app.workspace;
-    this.registerDomEvent(document,"click",e=>{
-      if(e.button!==0||e.metaKey||e.ctrlKey||e.altKey||e.shiftKey||e.detail>1)return;
+    const plainClick=e=>e.button===0&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&!e.shiftKey;
+    // The header is a contenteditable rename field. A focus/blur cycle can
+    // rename plain text files before a click reaches the explorer.
+    const resolve=e=>{
+      if(!plainClick(e))return;
       const target=e.target.closest?.(".view-header-breadcrumb, .view-header-title");
-      if(!target||!target.closest(".view-header"))return;
+      const header=target?.closest(".view-header");
+      if(!header)return;
       let file;
-      w.iterateAllLeaves(l=>{if(l.view.containerEl.contains(target)&&l.view.file)file=l.view.file});
+      w.iterateAllLeaves(l=>{
+        if(l.view.file&&l.view.containerEl.contains(header))file=l.view.file;
+      });
       if(!file)return;
-      let folder=null;
-      if(target.matches(".view-header-breadcrumb")){
-        const parents=[];
-        for(let f=file.parent;f&&!f.isRoot();f=f.parent)parents.unshift(f);
-        const crumbs=[...target.closest(".view-header").querySelectorAll(".view-header-breadcrumb")];
-        folder=parents[parents.length-crumbs.length+crumbs.indexOf(target)];
-        if(!folder||folder.name!==target.textContent.trim())return;
+      if(target.matches(".view-header-title")){
+        if(target.ownerDocument.activeElement===target)return;
+        return {file,target};
       }
+      const parents=[];
+      for(let f=file.parent;f&&!f.isRoot();f=f.parent)parents.unshift(f);
+      const crumbs=[...header.querySelectorAll(".view-header-breadcrumb")];
+      const folder=parents[parents.length-crumbs.length+crumbs.indexOf(target)];
+      if(folder&&folder.name===target.textContent.trim())return {file,folder,target};
+    };
+    const preventRename=e=>{
+      if(!e.target.closest?.(".view-header-title"))return;
+      if(!resolve(e))return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    };
+    this.registerDomEvent(window,"pointerdown",preventRename,true);
+    this.registerDomEvent(window,"mousedown",preventRename,true);
+    this.registerDomEvent(window,"click",async e=>{
+      const hit=resolve(e);
+      if(!hit)return;
       e.preventDefault();e.stopImmediatePropagation();
-      this.openView().then(view=>{
+      if(e.detail>1)return;
+      const {file,folder}=hit;
+      try{
+        const visible=w.getLeavesOfType(ID).find(l=>l.view.list?.isShown());
+        const view=visible?.view||await this.openView();
         if(folder)return view.jump77(folder);
         view.chosen.clear();
         view.locate(file);
         view.highlight(file);
         const row=[...view.contentEl.querySelectorAll(".fm77-file.is-active")].find(r=>r.entry===file);
-        row?.scrollIntoView({block:"center"});
-        row?.focus({preventScroll:true});
-      }).catch(err=>new Notice(err.message));
+        if(row){
+          row.scrollIntoView({block:"center"});
+          row.focus({preventScroll:true});
+          if(!window.matchMedia("(prefers-reduced-motion: reduce)").matches)
+            row.animate([{outline:"2px solid var(--interactive-accent)"},{outline:"2px solid transparent"}],{duration:800});
+        }
+      }catch(err){new Notice(err.message)}
     },true);
   }
   remember77(batch){
@@ -1906,7 +1933,8 @@ var Explorer = class extends ItemView {
       p = p.parent;
     }
     if (!parents.length) {
-      this.highlight();
+      if(this.query||this.flat){this.flat=false;this.searchBox(false)}
+      this.highlight(file);
       this.left.querySelector(".fm77-file.is-active")?.scrollIntoView({ block: "nearest" });
       return;
     }

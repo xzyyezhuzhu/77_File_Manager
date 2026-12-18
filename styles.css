@@ -176,11 +176,8 @@ input.fm77-find{width:100%}
 .fm77-guide p{color:var(--text-muted);margin:6px 0;line-height:1.6}
 .fm77-demo{display:block;width:100%;max-width:540px;height:auto;margin-top:10px;border-radius:10px}
 .fm77-demo:not([src]){display:none}
-:is(.fm77-text,.fm77-code,.markdown-source-view) .vrp77-11{color:#b017aa}
-:is(.fm77-text,.fm77-code,.markdown-source-view) .vrp77-12{color:#c65612}
-:is(.fm77-text,.fm77-code,.markdown-source-view) .vrp77-13{color:#0075d8}
-:is(.fm77-text,.fm77-code,.markdown-source-view) .vrp77-14{color:#41860f}
-.theme-dark :is(.fm77-text,.fm77-code,.markdown-source-view) .vrp77-11{color:#ed91ff}
-.theme-dark :is(.fm77-text,.fm77-code,.markdown-source-view) .vrp77-12{color:#ff9d56}
-.theme-dark :is(.fm77-text,.fm77-code,.markdown-source-view) .vrp77-13{color:#55b6ff}
-.theme-dark :is(.fm77-text,.fm77-code,.markdown-source-view) .vrp77-14{color:#95db62}
+:is(.fm77-text,.fm77-code,.markdown-source-view) .vrp77-11{color:#942192}
+:is(.fm77-text,.fm77-code,.markdown-source-view) .vrp77-12{color:#ff9966}
+:is(.fm77-text,.fm77-code,.markdown-source-view) .vrp77-13{color:#0080ff}
+:is(.fm77-text,.fm77-code,.markdown-source-view) .vrp77-14{color:#99cc66}
+:is(.fm77-text,.fm77-code,.markdown-source-view) .vrp77-15{color:#ffa678}
