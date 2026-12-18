@@ -1,0 +1,43 @@
+name: Build and verify 1.0.4
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-1.0.4.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 12548a1adb07915ed8187fbc8814996ea5438bca
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20.10.0'
+      - run: npm ci --ignore-scripts
+      - run: npm test
+      - run: |
+          node --check main.js
+          echo '6be1cc789ff4e036debb055ef0bdd601340c86bca6bab082f9384c68ac0c837d  main.js' | sha256sum --check
+      - name: Verify manifest and update the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          echo '18c21527085f89d075a6b84b69377f19193a697fc42b845c7d32e5f95bbb68b2  manifest.json' | sha256sum --check
+          echo 'c550123df6d2c7ce967c14c1fed18c6d5b339ccc338dcdbe3b96315b624629da  styles.css' | sha256sum --check
+          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          ## 1.0.4
+          - Reduced main.js from 6.27 MB to 3.71 MB while keeping all 1,794 icons.
+          - With minimize on close enabled on Windows, the title bar × minimizes the window. Alt+F4 and Close window from the taskbar close it normally.
+
+          ## 更新内容
+          - 保留全部 1,794 个图标，将 main.js 从 6.27 MB 压缩到 3.71 MB。
+          - Windows 开启关闭时最小化后，标题栏 × 最小化窗口，Alt+F4 和任务栏右键关闭可正常退出。
+
+          Install via Obsidian Community plugins or copy all three files to `.obsidian/plugins/zhuzhu/`.
+          可通过 Obsidian 第三方插件安装，或将三个附件放入 `.obsidian/plugins/zhuzhu/`。
+          NOTES
+          gh release create 1.0.4 main.js manifest.json styles.css --repo "$GITHUB_REPOSITORY" --target "$(git rev-parse HEAD)" --title "77 File Manager 1.0.4" --notes-file "$RUNNER_TEMP/notes.md" --latest
