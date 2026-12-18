@@ -181,3 +181,4 @@ input.fm77-find{width:100%}
 :is(.fm77-text,.fm77-code,.markdown-source-view) .vrp77-13{color:#0080ff}
 :is(.fm77-text,.fm77-code,.markdown-source-view) .vrp77-14{color:#99cc66}
 :is(.fm77-text,.fm77-code,.markdown-source-view) .vrp77-15{color:#ffa678}
+.fm77 .fm77-row:focus-visible{outline:2px solid var(--interactive-accent);outline-offset:-2px;background-color:var(--background-secondary-alt)}

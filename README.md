@@ -20,6 +20,7 @@ In **Settings → Community plugins → Browse**, search for **77 File Manager**
 
 Open **Guide and demos** in settings for four offline animations. Expand a topic to collapse the previous one.
 
+- In the file list, press → to focus the first child in display order or open a file. Press ← to collapse the parent and focus it. Press ↑ or ↓ to move between visible rows.
 - Click to switch files immediately. Double-click to open a new tab. External apps control their own windows.
 - Click a filename in the header to locate it, or a path segment to jump to its folder. Expanded folders stay visible while scrolling.
 - Choose Auto, plain text or a persistent language in the text editor. Use `vrp`, `cisco` or `network` in Markdown fences.

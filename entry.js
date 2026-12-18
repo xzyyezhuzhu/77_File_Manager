@@ -1551,7 +1551,7 @@ function guide77(host){
   let index=0;
   for(const [zh,en,zhText,enText] of [
     ["一级目录图标","Folder icons","选择笔记本模式后右键调整颜色。自定义模式下右键更换 SVG 图标。","Right-click a notebook to recolor it, or a custom folder to change its SVG."],
-    ["打开文件","Opening files","在第二栏单击文件切换当前标签，双击文件新建标签页。按住 Alt 点选多个文件，Shift 连选。","In the second pane, click to switch files or double-click for a new tab. Alt selects multiple files, Shift selects a range."],
+    ["打开文件","Opening files","在第二栏单击文件切换当前标签，双击文件新建标签页。按 → 进入下一层或打开文件，按 ← 返回上级。按住 Alt 点选多个文件，Shift 连选。","In the second pane, click to switch files or double-click for a new tab. Use → to enter or open and ← to return. Alt selects multiple files, Shift selects a range."],
     ["点击路径跳转","Navigate by path","点击顶部路径的任一目录跳转到该层，点击文件名定位文件。下滚时展开的目录停在上方，点击即可折叠。","Click a folder to jump there or the filename to locate it. Click a sticky folder to collapse it."],
     ["高亮模式","Highlighting","在纯文本顶部选语言，手动选择会一直保留。Markdown 的三个反引号后写 vrp、cisco 或 network。","Choose a persistent mode or Auto in the text editor. Label Markdown fences vrp, cisco or network."],
   ]){
@@ -1898,7 +1898,10 @@ var Explorer = class extends ItemView {
     this.lastClick77=hit;
     hit.task=this.p.openEntry(f,false);
     await hit.task;
-    if(this.lastClick77===hit&&origin?.entry===f&&origin.isConnected)origin.focus({preventScroll:true});
+    if(this.lastClick77===hit&&origin?.entry===f){
+      const target=origin.isConnected?origin:[...this.contentEl.querySelectorAll(".fm77-file")].find(r=>r.entry===f);
+      target?.focus({preventScroll:true});
+    }
   }
 
   searchBox(show) {
@@ -2337,11 +2340,12 @@ var Explorer = class extends ItemView {
       if (e.key === "ArrowUp" || e.key === "ArrowDown") {
         e.preventDefault();
         const all = Array.from((top ? this.left : this.list).querySelectorAll(".fm77-row"));
-        all[all.indexOf(row) + (e.key === "ArrowUp" ? -1 : 1)]?.focus();
+        this.keyboardFocus77(all[all.indexOf(row) + (e.key === "ArrowUp" ? -1 : 1)]);
       }
-      if (folder && !top && (e.key === "ArrowRight" && !active || e.key === "ArrowLeft" && active)) {
+      if ((e.key==="ArrowRight"||e.key==="ArrowLeft")&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&!e.isComposing) {
         e.preventDefault();
-        row.click();
+        e.stopPropagation();
+        if(!e.repeat)this.arrow77(row,e.key==="ArrowRight");
       }
     };
     if (!top || !folder) {
@@ -2350,6 +2354,77 @@ var Explorer = class extends ItemView {
     }
     return row;
   }
+  keyboardFocus77(row) {
+    if (!row) return;
+    row.focus({preventScroll:true});
+    row.scrollIntoView({block:"nearest",inline:"nearest"});
+    // A sticky ancestor may cover the row even after scrollIntoView.
+    if (!this.s.sticky77 || !this.list.contains(row)) return;
+    const box=this.list.getBoundingClientRect();
+    let top=box.top;
+    for(let branch=row.closest(".fm77-branch");branch;branch=branch.parentElement.closest(".fm77-branch")){
+      const header=branch.previousElementSibling;
+      if(header?.classList.contains("fm77-dir"))top=Math.max(top,header.getBoundingClientRect().bottom);
+    }
+    const y=row.getBoundingClientRect().top;
+    if(y<top)this.list.scrollTop-=top-y;
+  }
+  arrow77(row,right) {
+    const f=row.entry,top=this.left.contains(row);
+    const find=(list,entry)=>Array.from(list.querySelectorAll(".fm77-row")).find(r=>r.entry===entry);
+    this.lastClick77=null;
+    if(right&&!dir(f)){
+      // Reuse the regular open path and return focus to the file for Left.
+      row.click();
+      return;
+    }
+    if(!right&&top)return;
+    this.chosen.clear();
+    this.anchor=null;
+    if(right){
+      if(top){
+        if(this.root!==f||this.query||this.flat||this.leftFile)this.select(f);
+        else this.highlight();
+        this.keyboardFocus77(this.list.querySelector(".fm77-row")||find(this.left,f));
+        return;
+      }
+      if(this.query)this.locateFolder(f);
+      else if(!this.opened.has(f))row.click();
+      else this.highlight();
+      const parent=find(this.list,f);
+      const branch=parent?.nextElementSibling;
+      const child=branch?.folder77===f&&branch.querySelector(".fm77-row");
+      this.keyboardFocus77(child||parent);
+      this.crumbs77(f);
+      return;
+    }
+    const parent=f.parent;
+    if(!parent)return;
+    if(this.flat||this.query){
+      this.jump77(parent);
+    }
+    if(parent===this.root){
+      this.leftFile=null;
+      if(dir(f)&&this.opened.has(f))this.collapse77(f);
+      this.highlight();
+      this.crumbs77(parent);
+      this.keyboardFocus77(find(this.left,parent));
+      return;
+    }
+    this.collapse77(parent);
+    this.crumbs77(parent.parent);
+    this.keyboardFocus77(find(this.list,parent));
+  }
+  collapse77(folder){
+    for(const child of this.opened)
+      if(child===folder||child.path.startsWith(folder.path+"/"))this.opened.delete(child);
+    if(!this.opened.size)this.bulk=false;
+    this.recentFolder77=folder.parent;
+    this.focusAfter77=folder;
+    this.render77();
+    this.focusAfter77=null;
+  }
+
   focusEntry(f) {
     Array.from(this.list.querySelectorAll(".fm77-row")).find((r) => r.entry === f)?.focus({ preventScroll: true });
   }
