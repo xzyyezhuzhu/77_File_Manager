@@ -2,7 +2,7 @@
 
 Browse your Obsidian vault in two panes. Keep top-level folders on the left, explore their contents on the right, and open notes in the editor without losing your place.
 
-[简体中文](README_CN.md) · [Download stable 1.0.4](https://github.com/xzyyezhuzhu/77_File_Manager/releases/tag/1.0.4) · [Report an issue](https://github.com/xzyyezhuzhu/77_File_Manager/issues)
+[简体中文](README_CN.md) · [Download latest release](https://github.com/xzyyezhuzhu/77_File_Manager/releases/latest) · [Report an issue](https://github.com/xzyyezhuzhu/77_File_Manager/issues)
 
 ## Get started
 
@@ -16,12 +16,16 @@ In **Settings → Community plugins → Browse**, search for **77 File Manager**
 2. Place the three files in your vault under `.obsidian/plugins/zhuzhu/`.
 3. Restart Obsidian and enable **77 File Manager** in **Settings → Community plugins**.
 
-## 1.0.5 development build
+## 1.1.0
 
-Open **Guide and demos** in settings for four offline animations. Expand a topic to collapse the previous one.
+Up and Down wrap at the ends of each list. Press Option + → (Windows Alt + →) on a file to focus the document and Option + ← (Windows Alt + ←) to return. Click the document to restore editor shortcuts. Disable focus switching under Advanced → Navigation and sorting.
 
-- In the file list, press → to focus the first child in display order or open a file. Press ← to collapse the parent and focus it. Press ↑ or ↓ to move between visible rows. Click the document to interact with it. Click empty list space and press an arrow to focus the first visible row.
-- Click to switch files immediately. Double-click to open a new tab. External apps control their own windows.
+External drops move immediately without confirmation. Hold Option (Mac) or Ctrl (Windows) to copy. Drop across panes onto a file to move into its parent or onto a folder to move inside it. Drag within a folder to reorder. Empty space in the left pane targets the vault root. Drag out of the window and select a destination folder to move the selection. Cancel or a cross-volume error leaves the source in place. Right-click Move to desktop for the desktop shortcut. File transfer prompts control that shortcut's confirmation and success notices. Save first. External moves can break links and are outside plugin undo.
+
+Open **Guide and demos** in settings for seven replayable offline animations, including keyboard navigation, text highlighting and Markdown code blocks. Expand a topic to collapse the previous one.
+
+- Use ↑ ↓ to browse top-level folders. → prefers the first folder in the second pane, falling back to the first file. Deeper levels follow display order. Press ← to collapse the parent and focus it. Press ↑ or ↓ to move between visible rows. Click the document to interact with it. Click empty list space and press an arrow to focus the first visible row.
+- Click to switch files. Double-click to open a new tab. If the file is already open, either action activates its existing tab. Use Cmd+W or Ctrl+W in the list to close the current document. Saving plain text preserves UTF-8 BOM and line endings. External apps control their own windows.
 - Click a filename in the header to locate it, or a path segment to jump to its folder. Expanded folders stay visible while scrolling.
 - Choose Auto, plain text or a persistent language in the text editor. Use `vrp`, `cisco` or `network` in Markdown fences. In Network highlighting, search for keywords and toggle them individually or by group. The word ip is independent of IP addresses. Bri and Bridge-Aggregation share the standard orange interface color.
 - Focus the list and press Cmd+Backspace or Ctrl+Delete. Use arrow keys and Enter to confirm, or Esc to cancel. Files go to system trash. Cmd/Ctrl+Z can restore small files from memory within this session, leaving the original in system trash. Restore folders or batches over 16 MiB from system trash. History is limited to 30 groups and 16 MiB of file contents.
