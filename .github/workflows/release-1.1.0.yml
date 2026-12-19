@@ -1,0 +1,52 @@
+name: Build and verify 1.1.0
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-1.1.0.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ed34064ae3b094b1e8dd3ab65892bdd7af0074a5
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20.10.0'
+      - run: npm ci --ignore-scripts
+      - run: npm test
+      - run: |
+          node --check main.js
+          echo '504c4bd485edc964a34b68ea25bd8ff41fa2ca5a5b9bc43217331a1b9e7a9e2b  main.js' | sha256sum --check
+      - name: Verify manifest and update the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          echo '4edc2faf5e1950a79776cf45f7cfa42aabf99f55cab9be3b44bc0a93130dd144  manifest.json' | sha256sum --check
+          echo '20216f05be52fb4f5bbef77665747593270bec3a21fc1ada7c4b158441562413  styles.css' | sha256sum --check
+          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          # 77 File Manager 1.1.0
+
+          ## 中文
+
+          - 一级、二级列表支持首尾循环。首行按 ↑ 跳到最后一项，末行按 ↓ 返回第一项。
+          - 在文件行按 Option + →（Windows 用 Alt + →）进入正文，按 Option + ←（Windows 用 Alt + ←）返回原文件行。普通方向键不再触发焦点转移。点击正文后恢复编辑器快捷键。可在「高级 → 浏览与排序」关闭。
+          - 改进启动时的标签恢复，切换已打开文件时复用原标签。修正深浅主题的标签高亮，进入正文时路径栏文件名短暂变色。
+          - 改进纯文本保存、网络配置高亮、键盘导航、外部打开确认和文件拖放。拖出窗口后选择目标目录，移出库可能导致链接失效。
+
+          手动升级时，备份插件目录后仅替换本次发布的 main.js、manifest.json 和 styles.css。保留 data.json 与 icons，重新加载插件。
+
+          ## English
+
+          - Wrap from the first row to the last with ↑ and back with ↓ in either pane.
+          - Press Option + → on a file to focus its document and Option + ← to return. Use Alt on Windows. Plain arrows no longer switch focus. Click the document to restore editor shortcuts. The setting is under Advanced → Navigation and sorting.
+          - Improve tab restoration during startup, reuse existing tabs, and match tab highlight colors in light and dark themes. The filename briefly changes color when focus moves to the document.
+          - Improve plain text saving, network highlighting, keyboard navigation, external app prompts and drag-and-drop. Choose a destination after dragging outside the window. Moving files outside the vault may break links.
+
+          For manual upgrades, back up the plugin directory and replace only main.js, manifest.json and styles.css. Keep data.json and icons, then reload the plugin.
+          NOTES
+          gh release create 1.1.0 main.js manifest.json styles.css --repo "$GITHUB_REPOSITORY" --target "$(git rev-parse HEAD)" --title "77 File Manager 1.1.0" --notes-file "$RUNNER_TEMP/notes.md" --latest
