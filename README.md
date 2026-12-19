@@ -1,8 +1,10 @@
 # 77 File Manager
 
-Browse your Obsidian vault in two panes. Keep top-level folders on the left, explore their contents on the right, and open notes in the editor without losing your place.
+Keep your top-level folders in view while you read. Pick a folder on the left to browse its contents on the right without closing the current file.
 
 [简体中文](README_CN.md) · [Download latest release](https://github.com/xzyyezhuzhu/77_File_Manager/releases/latest) · [Report an issue](https://github.com/xzyyezhuzhu/77_File_Manager/issues)
+
+![Switch from the standard file tree to two panes and browse Network and Backups while viewing Edge-01.txt](assets/overview-en.webp)
 
 ## Get started
 
@@ -10,37 +12,80 @@ Requires Obsidian desktop 1.15.1 or newer. Designed for macOS and Windows. No ad
 
 In **Settings → Community plugins → Browse**, search for **77 File Manager**, then select **Install** and **Enable**. Click the folders icon in the ribbon to open it. To switch languages, select **English** in the first row of the plugin settings.
 
-### Manual installation
+These demos use fictional network configurations and show **1.1.0**. For offline walkthroughs, open **Guide and demos** in the plugin settings.
+
+## Give every .txt file a book icon
+
+Right-click `123.txt`, choose **Change icon · All .txt files…**, search for `book`, then select **book-open**. Both text files get the new icon. The Markdown note keeps its own.
+
+![Search for book and select the blue book-open icon to update both .txt files](assets/book-en.webp)
+
+Each extension shares one icon. You can show it in tabs, restore the suggested icon or use the associated app’s icon.
+
+## Browse and preview with the arrow keys
+
+Use ↑ and ↓ to browse folders and refresh the right pane. Press → to select its first folder, or the first file if there are no folders. Press → again to descend in display order or preview a file. Press ← to return to the parent. Both lists wrap at the ends.
+
+![Use ↓ and ↑ to browse, → to expand and preview, then switch focus and return with ←](assets/keys-en.webp)
+
+Previewing keeps focus in the list. Press **Option + →** to focus the document and **Option + ←** to return. On Windows use **Alt** instead of Option. Click the document to restore editor shortcuts. Turn off focus switching in **Advanced → Navigation and sorting**.
+
+## Highlight network configurations in text and Markdown
+
+Choose **Network** in the text editor. IP addresses turn purple, interfaces, numbers and `undo shutdown` turn orange, protocols turn blue and successful connections turn green. In Markdown, type `network` after the opening three backticks. The fence also supports `vrp` and `cisco`.
+
+![Select Network for Edge-01.txt, then type network in a Markdown code fence](assets/network-en.webp)
+
+Use automatic detection or keep a manual language selection. In Network settings, search and toggle keywords individually or by group. The word `ip` and IP addresses have separate controls. Bri and Bridge-Aggregation use the same orange as other interfaces.
+
+## Make folders easier to spot
+
+Use suggested icons based on English or Chinese folder names, or right-click a top-level folder to choose an SVG. In notebook mode, right-click to pick a color.
+
+![Switch to notebooks and choose a folder color](assets/icons-en.webp)
+
+## Switch files or keep both open
+
+Click **Edge-02.txt** to reuse the current tab. Double-click **Edge-01.txt** to open a second tab. Selecting an open file takes you back to its existing tab.
+
+![Reuse a tab, open a second tab, then return to Edge-02.txt](assets/tabs-en.webp)
+
+## Find the current file in the list
+
+Click a filename in the header to locate it, or a path segment to jump to its folder. Expanded folders stay visible while scrolling.
+
+![Click Network in the path, then the filename to reveal BGP-01.txt](assets/path-en.webp)
+
+## Reorder or move files
+
+Drop on an **insertion line** to reorder siblings. Drop on a **highlighted folder** to move the file. Across panes, dropping on a file targets its parent. Empty space in the left pane targets the vault root.
+
+![Reorder VLAN.txt, then move Edge-02.txt into Routing](assets/drag-en.webp)
+
+**Dragging in from Finder or Explorer moves files immediately without confirmation.** Hold Option on Mac or Ctrl on Windows to copy instead.
+
+Save before moving files out of the vault. Drag outside the window and choose a destination folder. Cancelling or an unsupported cross-volume move leaves the source intact. File transfer prompts control confirmation and success notices for **Move to desktop** in the context menu. External moves can break links and cannot be undone by the plugin.
+
+## More file operations
+
+- Click empty list space and press an arrow to select the first row. Press Cmd+W or Ctrl+W in the list to close the document. Plain text saves preserve UTF-8 BOM and line endings.
+- Focus the list and press Cmd+Backspace or Ctrl+Delete. Use arrow keys and Enter to confirm, or Esc to cancel. Files go to system trash. Cmd/Ctrl+Z can restore small files from memory within this session, leaving the original in system trash. Restore folders or batches over 16 MiB from system trash. History is limited to 30 groups and 16 MiB of file contents.
+
+| Action | How |
+| --- | --- |
+| Copy, cut and paste | Use the context menu or Cmd/Ctrl + C, X and V inside the manager. Press Esc to cancel a cut. Copies get a numbered suffix on conflict. Moves stop on conflict. |
+| Search | Search the selected folder and its descendants by name or path. Sort by name, type, dates, size or custom order. |
+| Edit text | Configure plain text extensions in advanced settings. The editor supports line numbers, wrapping, autosave and VRP highlighting. |
+
+## Manual installation
 
 1. Download **main.js**, **manifest.json** and **styles.css** from the same release.
 2. Place the three files in your vault under `.obsidian/plugins/zhuzhu/`.
 3. Restart Obsidian and enable **77 File Manager** in **Settings → Community plugins**.
 
-## 1.1.0
+### Migrating from a preview build
 
-Up and Down wrap at the ends of each list. Press Option + → (Windows Alt + →) on a file to focus the document and Option + ← (Windows Alt + ←) to return. Click the document to restore editor shortcuts. Disable focus switching under Advanced → Navigation and sorting.
-
-External drops move immediately without confirmation. Hold Option (Mac) or Ctrl (Windows) to copy. Drop across panes onto a file to move into its parent or onto a folder to move inside it. Drag within a folder to reorder. Empty space in the left pane targets the vault root. Drag out of the window and select a destination folder to move the selection. Cancel or a cross-volume error leaves the source in place. Right-click Move to desktop for the desktop shortcut. File transfer prompts control that shortcut's confirmation and success notices. Save first. External moves can break links and are outside plugin undo.
-
-Open **Guide and demos** in settings for seven replayable offline animations, including keyboard navigation, text highlighting and Markdown code blocks. Expand a topic to collapse the previous one.
-
-- Use ↑ ↓ to browse top-level folders. → prefers the first folder in the second pane, falling back to the first file. Deeper levels follow display order. Press ← to collapse the parent and focus it. Press ↑ or ↓ to move between visible rows. Click the document to interact with it. Click empty list space and press an arrow to focus the first visible row.
-- Click to switch files. Double-click to open a new tab. If the file is already open, either action activates its existing tab. Use Cmd+W or Ctrl+W in the list to close the current document. Saving plain text preserves UTF-8 BOM and line endings. External apps control their own windows.
-- Click a filename in the header to locate it, or a path segment to jump to its folder. Expanded folders stay visible while scrolling.
-- Choose Auto, plain text or a persistent language in the text editor. Use `vrp`, `cisco` or `network` in Markdown fences. In Network highlighting, search for keywords and toggle them individually or by group. The word ip is independent of IP addresses. Bri and Bridge-Aggregation share the standard orange interface color.
-- Focus the list and press Cmd+Backspace or Ctrl+Delete. Use arrow keys and Enter to confirm, or Esc to cancel. Files go to system trash. Cmd/Ctrl+Z can restore small files from memory within this session, leaving the original in system trash. Restore folders or batches over 16 MiB from system trash. History is limited to 30 groups and 16 MiB of file contents.
-
-## Organize a vault
-
-| Action | How |
-| --- | --- |
-| Choose an icon | Right-click a top-level folder to select an SVG or restore suggestions based on its English or Chinese name. Switch to colored notebooks in settings. |
-| Customize file types | Right-click a file to change its extension-wide icon, use the associated application icon or restore the suggested icon. Optionally mirror icons in tabs. |
-| Reorder | Drag top-level folders or drop between sibling rows when the insertion line appears. This changes the displayed order. |
-| Move | Drop on a highlighted folder, including a folder in the left pane. This changes the actual file path. |
-| Copy, cut and paste | Use the context menu or Cmd/Ctrl + C, X and V inside the manager. Press Esc to cancel a cut. Copies get a numbered suffix on conflict. Moves stop on conflict. |
-| Search | Search the selected folder and its descendants by name or path. Sort by name, type, dates, size or custom order. |
-| Edit text | Configure plain text extensions in advanced settings. The editor supports line numbers, wrapping, autosave and VRP highlighting. |
+If your folder is named `77-file-manager`, close Obsidian and rename it to `zhuzhu` before replacing the three files. Keep your `data.json` and enable the new ID. Do not enable both copies.
 
 ## Desktop integration and privacy
 
@@ -59,7 +104,3 @@ Use Node.js 20 and npm. Run `npm ci`, then `npm run build`. Copy the generated `
 ## License
 
 Original code © 2026 77, released under the [MIT License](LICENSE). Third-party works retain their respective licenses. See [third-party notices](NOTICE.txt) and [VRP Syntax license](LICENSE-VRP.txt).
-
-### Migrating from a preview build
-
-If your folder is named `77-file-manager`, close Obsidian and rename it to `zhuzhu` before replacing the three files. Keep your `data.json` and enable the new ID. Do not enable both copies.
