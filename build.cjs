@@ -28,7 +28,7 @@ const licenses = ["LICENSE", "NOTICE.txt", "LICENSE-VRP.txt"]
   .map(file => fs.readFileSync(file, "utf8")).join("\n");
 esbuild.build({
   entryPoints: ["entry.js"], bundle: true, platform: "node", target: "es2021",
-  external: ["obsidian", "electron"], loader: {".wasm": "binary"},
+  external: ["obsidian", "electron"], loader: {".wasm": "binary", ".css": "text"},
   nodePaths: (process.env.NODE_PATH || "").split(require("node:path").delimiter).filter(Boolean),
   outfile: "main.js", footer: {js: "/*\n" + licenses.replaceAll("*/", "* /") + "\n*/"},
   plugins: [{

@@ -245,16 +245,30 @@ function markdown77(p){
   },{decorations:v=>v.decorations}));
 }
 
-var Plain77 = class extends TextFileView {
+var SCRATCH_ID="fm77-scratch";
+function editorLeaves77(app){
+  return [...app.workspace.getLeavesOfType(TEXT_ID),...app.workspace.getLeavesOfType(SCRATCH_ID)];
+}
+const editor77=Base=>class extends Base{
   constructor(leaf, owner) {
     super(leaf);
     this.owner77 = owner;
     this.contentEl.addClass("fm77-text");
     const bar=this.contentEl.createDiv("fm77-lang");
+    if(this.getViewType()===SCRATCH_ID){
+      this.saveButton77=bar.createEl("button",{text:tr77("另存为…","Save as…")});
+      this.saveButton77.onclick=()=>this.prompt77(false);
+    }
     this.lang77=bar.createEl("select",{cls:"dropdown"});
     this.lang77.onchange=()=>{
+      if(this.saveButton77){
+        this.language77=this.lang77.value;
+        this.wrap77();
+        this.app.workspace.requestSaveLayout();
+        return;
+      }
       owner.s.lang77=this.lang77.value;
-      for(const l of this.app.workspace.getLeavesOfType(TEXT_ID))l.view.wrap77?.();
+      for(const l of editorLeaves77(this.app))l.view.wrap77?.();
       owner.saveData(owner.s);
     };
     this.label77=this.contentEl.createSpan({text:tr77("纯文本编辑器","Plain text editor")});
@@ -262,22 +276,12 @@ var Plain77 = class extends TextFileView {
     this.label77.id="fm77-label-"+crypto.randomUUID();
     this.options77 = new Compartment();
     this.area77 = new EditorView({ parent: this.contentEl, state: this.state77("") });
-    this.warning77 = this.contentEl.createDiv("fm77-warning");
-    this.warning77.hidden = true;
     this.register(() => this.area77.destroy());
-  }
-  getViewType() {
-    return TEXT_ID;
-  }
-  getIcon() {
-    return "file-text";
-  }
-  getDisplayText() {
-    return this.file?.name || tr77("\u7EAF\u6587\u672C", "Plain text");
   }
   options() {
     const p = this.owner77;
-    const kind=syntax.language(p.s.lang77,this.file?.extension);
+    const choice=this.language77??p.s.lang77;
+    const kind=syntax.language(choice,this.file?.extension);
     const plain=tr77("纯文本","Plain text");
     this.lang77.empty();
     this.lang77.setAttribute("aria-label",tr77("语法高亮","Syntax highlighting"));
@@ -285,9 +289,9 @@ var Plain77 = class extends TextFileView {
     for(const [value,text] of Object.entries({auto:tr77("按后缀","Auto")+" · "+(syntax.labels[auto]||plain),plain,...syntax.labels})){
       this.lang77.createEl("option",{text,value});
     }
-    this.lang77.value=p.s.lang77;
+    this.lang77.value=choice;
     if(kind==="vrp")p.ensureGrammar77();
-    return [p.s.wrap77 ? EditorView.lineWrapping : [], kind!=="plain" ? highlight77(kind,p.grammar77) : []];
+    return [p.s.wrap77 ? EditorView.lineWrapping : EditorView.editorAttributes.of({class:"fm77-nowrap"}), kind!=="plain" ? highlight77(kind,p.grammar77) : []];
   }
   state77(doc) {
     return EditorState.create({ doc, extensions: [
@@ -300,12 +304,14 @@ var Plain77 = class extends TextFileView {
       EditorView.editable.of(!this.unsafe77),
       EditorView.contentAttributes.of({ "aria-labelledby": this.label77.id, spellcheck: "false", autocapitalize: "off", autocomplete: "off", autocorrect: "off" }),
       keymap.of([{ key: "Mod-s", run: () => {
-        if (!this.unsafe77) this.save().catch((err) => new Notice(err.message));
+        if(this.saveButton77)this.prompt77(false);
+        else if (!this.unsafe77) this.save().catch((err) => new Notice(err.message));
         return true;
       } }, ...historyKeymap, ...defaultKeymap, indentWithTab]),
       EditorView.updateListener.of((u) => {
         if (u.docChanged && !this.unsafe77) {
-          if (this.owner77.s.autoSave77) this.requestSave();
+          if(this.saveButton77)this.scheduleBackup77();
+          else if (this.owner77.s.autoSave77) this.requestSave();
           else this.dirty = true;
         }
       })
@@ -313,6 +319,166 @@ var Plain77 = class extends TextFileView {
   }
   wrap77() {
     this.area77.dispatch({ effects: this.options77.reconfigure(this.options()) });
+  }
+};
+var Scratch77=class extends editor77(ItemView){
+  constructor(leaf,owner){
+    super(leaf,owner);
+    this.id77=crypto.randomUUID();
+    this.scope=new (require("obsidian").Scope)(this.app.scope);
+    this.scope.register(["Mod"],"s",()=>{this.prompt77(false);return false});
+    this.registerDomEvent(this.contentEl.ownerDocument.defaultView,"beforeunload",()=>this.backup77());
+  }
+  scheduleBackup77(){
+    clearTimeout(this.timer77);
+    this.timer77=setTimeout(()=>this.backup77(),400);
+  }
+  get text77(){return this.area77.state.doc.toString()}
+  set text77(text){this.area77.setState(this.state77(text))}
+  getViewType(){return SCRATCH_ID}
+  getDisplayText(){return tr77("临时笔记","Scratch note")}
+  getIcon(){return "notebook-pen"}
+  getState(){return {draft:this.id77,language:this.language77}}
+  async setState(state){
+    if(state.draft && state.draft!==this.id77){
+      this.id77=state.draft;
+      this.language77=state.language;
+      this.text77=this.app.loadLocalStorage(SCRATCH_ID+this.id77)||"";
+    }
+  }
+  backup77(){
+    clearTimeout(this.timer77);
+    this.app.saveLocalStorage(SCRATCH_ID+this.id77,this.text77);
+  }
+  async onOpen(){
+    const leaf=this.leaf,detach=leaf.detach;
+    const close=()=>{
+      if(this.area77.state.doc.length)this.prompt77(true);
+      else detach.call(leaf);
+    };
+    leaf.detach=close;
+    this.register(()=>{if(leaf.detach===close)leaf.detach=detach});
+  }
+  async onClose(){
+    this.backup77();
+    // A file can replace this view without going through the tab close button.
+    if(this.area77.state.doc.length&&!this.dialog77)this.prompt77(true);
+  }
+  prompt77(closing){
+    if(this.dialog77)return;
+    const {app,leaf}=this;
+    const modal=this.dialog77=new Modal(app);
+    modal.titleEl.setText(closing?tr77("保存临时笔记？","Save scratch note?"):tr77("保存为","Save as"));
+    const path=modal.contentEl.createEl("input",{cls:"fm77-save-path",attr:{type:"text",placeholder:tr77("文件名（无后缀时保存为 .md）","File name (.md by default)")}});
+    let folder=app.vault.getRoot();
+    const label=f=>f.isRoot()?tr77("库根目录","Vault root"):f.path;
+    const location=modal.contentEl.createDiv("fm77-location");
+    location.createSpan({text:tr77("保存位置","Location")});
+    const choose=location.createEl("button",{text:label(folder)});
+    choose.onclick=()=>{
+      const picker=new (require("obsidian").FuzzySuggestModal)(app);
+      const root=app.vault.getRoot();
+      const valid=f=>f===root||app.vault.getAbstractFileByPath(f.path)===f;
+      let current=valid(folder)?folder:root,rows;
+      const refresh=()=>{
+        const children=current.children.filter(dir).sort((a,b)=>cmp(a.name,b.name));
+        rows=current===root?[root,...children]:[current,current.parent,...children];
+        picker.limit=rows.length;
+        picker.setPlaceholder(label(current)+tr77(" · 搜索本层文件夹"," · Search this level"));
+        picker.inputEl.value="";
+      };
+      picker.getItems=()=>rows;
+      picker.getItemText=f=>f===current?(f===root?label(root):tr77("本目录下","Save here")):
+        f===current.parent?tr77("↑ 返回上一级","↑ Parent folder"):f.name;
+      // Keep the same prompt open while descending. Only the current row commits.
+      picker.selectSuggestion=({item:f})=>{
+        if(!valid(f)){
+          new Notice(tr77("文件夹已变更，请重新选择","Folder changed. Select again."));
+          current=root;
+        }else if(f===current){
+          folder=f;choose.setText(label(f));picker.close();path.focus();return;
+        }else current=f;
+        refresh();
+        picker.updateSuggestions();
+        picker.resultContainerEl.scrollTop=0;
+        picker.inputEl.focus();
+      };
+      refresh();
+      picker.open();
+    };
+    const buttons=modal.contentEl.createDiv("modal-button-container");
+    const cancel=buttons.createEl("button",{text:tr77("取消","Cancel")});
+    cancel.onclick=()=>modal.close();
+    let finished=false;
+    const finish=file=>{
+      finished=true;
+      clearTimeout(this.timer77);
+      app.saveLocalStorage(SCRATCH_ID+this.id77,null);
+      if(leaf.view===this)this.text77="";
+      modal.close();
+      if(leaf.view!==this)return;
+      if(closing)leaf.detach();
+      else leaf.openFile(file,{active:true}).catch(err=>new Notice(err.message));
+    };
+    if(closing)buttons.createEl("button",{text:tr77("不保存","Discard"),cls:"mod-warning"}).onclick=()=>finish();
+    const save=buttons.createEl("button",{text:tr77("保存","Save"),cls:"mod-cta"});
+    save.onclick=async()=>{
+      let name=path.value.trim();
+      if(!name||name.split("/").some(part=>!part||part.startsWith(".")||/[. ]$|[\\:*?"<>|\x00-\x1f]/.test(part)||/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(part)))
+        return new Notice(tr77("请输入有效的库内路径","Enter a valid vault path"));
+      if(!name.split("/").pop().includes("."))name+=".md";
+      if(folder!==app.vault.getRoot()){
+        if(app.vault.getAbstractFileByPath(folder.path)!==folder)
+          return new Notice(tr77("请重新选择保存位置","Select the folder again"));
+        name=folder.path+"/"+name;
+      }
+      if(app.vault.getAbstractFileByPath(name))return new Notice(tr77("同名文件已存在","File already exists"));
+      modal.canDismiss=()=>false;
+      for(const b of buttons.children)b.disabled=true;
+      try{finish(await app.vault.create(name,this.text77))}
+      catch(err){
+        modal.canDismiss=()=>true;
+        for(const b of buttons.children)b.disabled=false;
+        new Notice(err.message);
+      }
+    };
+    path.onkeydown=e=>{if(e.key==="Enter"&&!e.isComposing){e.preventDefault();save.click()}};
+    modal.onClose=()=>{
+      this.dialog77=null;
+      if(finished)return;
+      if(leaf.view===this)this.area77.focus();
+      else if(this.text77){
+        const next=app.workspace.getLeaf("tab");
+        next.setViewState({type:SCRATCH_ID,active:true}).then(()=>{
+          if(next.view instanceof Scratch77){
+            next.view.language77=this.language77;
+            next.view.text77=this.text77;
+            next.view.backup77();
+            app.saveLocalStorage(SCRATCH_ID+this.id77,null);
+            next.view.area77.focus();
+          }
+        }).catch(err=>new Notice(err.message));
+      }
+    };
+    modal.open();
+    path.focus();
+  }
+};
+
+var Plain77 = class extends editor77(TextFileView) {
+  constructor(leaf,owner){
+    super(leaf,owner);
+    this.warning77=this.contentEl.createDiv("fm77-warning");
+    this.warning77.hidden=true;
+  }
+  getViewType() {
+    return TEXT_ID;
+  }
+  getIcon() {
+    return "file-text";
+  }
+  getDisplayText() {
+    return this.file?.name || tr77("\u7EAF\u6587\u672C", "Plain text");
   }
   updateWarning77(unsafe = this.unsafe77) {
     this.warning77.hidden = !unsafe;
@@ -582,7 +748,7 @@ function confirmExternal77(owner, file) {
 }
 var iconKey = (f) => dir(f) ? "folder" : "ext:" + fileType(f);
 var iconLabel = (f) => dir(f) ? tr77("\u5168\u90E8\u4E8C\u7EA7\u53CA\u4EE5\u4E0B\u6587\u4EF6\u5939", "All nested folders") : f.extension ? tr77("\u6240\u6709 .", "All .") + fileType(f) + tr77(" \u6587\u4EF6", " files") : tr77("\u5168\u90E8\u65E0\u540E\u7F00\u6587\u4EF6", "All files without an extension");
-var defaults = { focusShortcut77:true, lang77:'auto', desktopPrompt77:true, tabIcons77: true, locale77: "zh", external77: true, typeIcons: {}, textEnabled: true, autoSave77: true, wrap77: true, textExt: "txt json jsonl xml xsd yaml yml log conf cfg ini vrp py c h cpp hpp java js ts sh cisco ios network", mode: "custom", customMap: {}, single: true, showFiles: true, colors: {}, order: [], width: 40, height: 34, icons: true, suffix: true, typed: true, filesFirst: true, marks: true, lines: true, code: true, follow: false, macMin: true, winMin: false };
+var defaults = { tables77:false,tablePlain77:false,tableInert77:false,scratch77:false, focusShortcut77:true, lang77:'auto', desktopPrompt77:true, tabIcons77: true, locale77: "zh", external77: true, typeIcons: {}, textEnabled: true, autoSave77: true, wrap77: true, textExt: "txt json jsonl xml xsd yaml yml log conf cfg ini vrp py c h cpp hpp java js ts sh cisco ios network", mode: "custom", customMap: {}, single: true, showFiles: true, colors: {}, order: [], width: 40, height: 34, icons: true, suffix: true, typed: true, filesFirst: true, marks: true, lines: true, code: true, follow: true, macMin: true, winMin: false };
 var cmp = new Intl.Collator("zh-CN", { numeric: true, sensitivity: "base" }).compare;
 var dir = (f) => f instanceof TFolder;
 function compare(s, a, b) {
@@ -610,9 +776,58 @@ var Manager = class extends Plugin {
   ensureGrammar77(){
     return this.loading77 ||= grammar77().then(g=>{
       this.grammar77=g;
-      for(const l of this.app.workspace.getLeavesOfType(TEXT_ID))l.view.wrap77?.();
+      for(const l of editorLeaves77(this.app))l.view.wrap77?.();
       return g;
     }).catch(err=>{console.error(err);new Notice(tr77("VRP 高亮加载失败","VRP highlighting unavailable"));return null});
+  }
+  syncExtension77(file,old){
+    const type=this.asText(file)?TEXT_ID:file.extension.toLowerCase()==="md"?"markdown":null;
+    if(!type)return;
+    this.app.workspace.iterateAllLeaves(leaf=>{
+      if(leaf.view.file!==file&&!leaf.isDeferred)return;
+      const state=leaf.getViewState();
+      if(leaf.view.file!==file && !(leaf.isDeferred && [old,file.path].includes(state.state?.file)))return;
+      if(state.type===type){leaf.view.wrap77?.();return}
+      if(!["markdown",TEXT_ID].includes(state.type))return;
+      leaf.setViewState({type,state:{file:file.path},pinned:state.pinned,active:false})
+        .catch(err=>new Notice(err.message));
+    });
+  }
+  setupSwitcher77(){
+    // Obsidian's keymap can confirm before a window keydown listener runs.
+    const proto=this.app.internalPlugins?.getEnabledPluginById?.("switcher")?.QuickSwitcherModal?.prototype;
+    const original=proto?.onChooseSuggestion;
+    if(!original)return;
+    let enabled=true;
+    function choose(hit,e){
+      if(enabled&&!e?.ctrlKey&&!e?.metaKey&&!e?.altKey&&!e?.shiftKey)
+        e=new KeyboardEvent("keydown",Platform.isMacOS?{metaKey:true}:{ctrlKey:true});
+      return original.call(this,hit,e);
+    }
+    proto.onChooseSuggestion=choose;
+    this.register(()=>{enabled=false;if(proto.onChooseSuggestion===choose)proto.onChooseSuggestion=original});
+  }
+  setupScratch77(){
+    const w=this.app.workspace,command=this.app.commands.findCommand?.("workspace:new-tab");
+    let enabled=true;
+    const convert=leaf=>{
+      if(enabled&&this.s.scratch77&&leaf?.getRoot()===w.rootSplit&&leaf.view.getViewType()==="empty")
+        leaf.setViewState({type:SCRATCH_ID,active:true}).then(()=>leaf.view.area77?.focus()).catch(err=>new Notice(err.message));
+    };
+    const create=command?.checkCallback;
+    if(create){
+      const run=checking=>{
+        const before=w.activeLeaf,result=create.call(command,checking);
+        if(!checking&&result&&w.activeLeaf!==before)convert(w.activeLeaf);
+        return result;
+      };
+      command.checkCallback=run;
+      this.register(()=>{enabled=false;if(command.checkCallback===run)command.checkCallback=create});
+    }
+    // The + button creates its own leaf synchronously, without running the command.
+    this.registerDomEvent(window,"click",e=>{
+      if(this.s.scratch77&&e.target.closest?.(".workspace-tab-header-new-tab .clickable-icon"))convert(w.activeLeaf);
+    });
   }
   setupNavigation77(){
     const w=this.app.workspace;
@@ -707,16 +922,49 @@ var Manager = class extends Plugin {
       new Notice(tr77("已撤销文件操作","File operation undone"));
     }catch(err){new Notice(err.message)}finally{this.busy77=false}
   }
-  async trash77(items){
+  async cleanAttachmentFolders77(items,extra,batch){
+    const {vault}=this.app,a=vault.adapter,fs=require("fs").promises;
+    const path=require("path"),parent=p=>path.posix.dirname(p);
+    const key=p=>p.normalize().toLowerCase();
+    const protectedDirs=new Set(items.map(x=>key(parent(x.path))));
+    const direct=new Set(extra.map(x=>parent(x.path)));
+    const removed=new Set();
+    let root;
+    try{root=await fs.realpath(a.getFullPath(""))}catch{return}
+    // Children first when several attachments share or nest their directories.
+    for(const start of [...direct].sort((a,b)=>b.length-a.length)){
+      let dir=start;
+      for(let depth=0;depth<2;depth++,dir=parent(dir)){
+        if(!dir||protectedDirs.has(key(dir))||dir.split("/").some(part=>!part||part.startsWith(".")))break;
+        if(removed.has(dir))continue;
+        try{
+          const full=a.getFullPath(dir);
+          // Skip symbolic links and redirected folders. rmdir never removes contents.
+          if((await fs.realpath(full)).normalize()!==path.join(root,dir).normalize())break;
+          await fs.rmdir(full);
+          removed.add(dir);
+          const saved=dir;
+          if(batch)batch.push({restore:async()=>{
+            if(!await a.exists(saved))await vault.createFolder(saved);
+          }});
+        }catch(err){
+          if(!["ENOENT","ENOTEMPTY","EEXIST"].includes(err.code))console.warn("77",err);
+          break;
+        }
+      }
+    }
+  }
+  async trash77(items,extra=[]){
     if(this.busy77)return;
     const {vault}=this.app,a=vault.adapter,batch=[];
+    const targets=extra.length?items.concat(extra):items;
     this.busy77=true;
     try{
       const fail=tr77("系统回收站不可用，已停止删除","System trash unavailable. Deletion stopped.");
       if(typeof a.trashSystem!=="function")throw Error(fail);
       // Never fall back to permanent deletion or vault-local trash.
-      const snapshot=items.every(({f})=>!dir(f))&&items.reduce((n,{f})=>n+f.stat.size,0)<=16*1024*1024;
-      for(const {f,path} of items){
+      const snapshot=targets.every(({f})=>!dir(f))&&targets.reduce((n,{f})=>n+f.stat.size,0)<=16*1024*1024;
+      for(const {f,path} of targets){
         const check=()=>{
           if(!f||f===vault.getRoot()||!path||path.startsWith(".")||path!==f.path||vault.getAbstractFileByPath(path)!==f)
             throw Error(tr77("目标已变化，请重新选择","Selection changed"));
@@ -730,15 +978,33 @@ var Manager = class extends Plugin {
         if(bytes)batch.push({bytes,to:path,mtime:stat.mtime,ctime:stat.ctime});
         else if(!batch.length)batch.push({systemOnly:true});
       }
+      if(extra.length&&a.getFullPath)await this.cleanAttachmentFolders77(items,extra,snapshot?batch:null);
     }finally{
       this.remember77(batch);
       this.busy77=false;
     }
   }
 
+  syncTables77(){
+    if(this.tables77){
+      this.removeChild(this.tables77);
+      this.tables77=null;
+    }
+    if(!this.s.tables77)return;
+    const plugins=this.app.plugins;
+    if(plugins.enabledPlugins?.has("table-cell-copy")||plugins.getPlugin("table-cell-copy")){
+      this.s.tables77=false;
+      new Notice(tr77("请先关闭独立的「表格优化」插件","Disable the standalone table plugin first"));
+      return;
+    }
+    this.tables77=require("./tables").start(this,tr77);
+  }
   async onload() {
     const stored = await this.loadData();
     this.s = { ...defaults, ...stored, typeIcons: { ...stored?.typeIcons } };
+    if(this.s.tableWidths77==null&&this.app.plugins.manifests?.["table-cell-copy"]){
+      await require("./tables").importWidths(this);
+    }
     if(typeof stored?.focusShortcut77!=="boolean")this.s.focusShortcut77=stored?.focusKey77!=="off";
     delete this.s.focusKey77;
     this.s.netOff77=Array.isArray(stored?.netOff77)?stored.netOff77.filter(w=>netKeys77.has(w)):[];
@@ -827,6 +1093,8 @@ var Manager = class extends Plugin {
     this.registerEvent(vault.on("rename", (f, old) => {
       migrate77(old,f.path);
       if (dir(f)) transfer(old, f.path);
+      else if (old.split("/").pop().split(".").pop() !== f.extension)
+        this.syncExtension77(f,old);
     }));
     this.registerEvent(vault.on("delete", (f) => {
       if (this.clip77?.files.includes(f)) {
@@ -844,6 +1112,7 @@ var Manager = class extends Plugin {
       await this.readIcons();
       new Notice(this.iconStatus);
     } });
+    this.registerView(SCRATCH_ID,leaf=>new Scratch77(leaf,this));
     this.registerView(TEXT_ID, (leaf) => new Plain77(leaf, this));
     if (this.s.textEnabled) for (const ext of parseExtensions(this.s.textExt).extensions) {
       try {
@@ -880,7 +1149,17 @@ var Manager = class extends Plugin {
     this.setupWindow();
     this.setupTabs77();
     this.setupNavigation77();
+    this.command77("reset-column-widths","重置所有表格列宽","Reset all table column widths",{
+      checkCallback:checking=>{
+        if(!this.tables77)return false;
+        if(!checking)this.tables77.reset();
+        return true;
+      }
+    });
     this.app.workspace.onLayoutReady(async () => {
+      this.syncTables77();
+      this.setupSwitcher77();
+      this.setupScratch77();
       this.warmIcons77();
       if (!stored && this.app.plugins.getPlugin(this.manifest.id)) {
         await this.openView();
@@ -998,8 +1277,9 @@ var Manager = class extends Plugin {
     if (english77 !== (this.s.locale77 === "en")) {
       english77 = this.s.locale77 === "en";
       for (const update of this.labels77) update();
-      for (const { view } of this.app.workspace.getLeavesOfType(TEXT_ID)) {
+      for (const { view } of editorLeaves77(this.app)) {
         view.label77?.setText(tr77("纯文本编辑器","Plain text editor"));
+        view.saveButton77?.setText(tr77("另存为…","Save as…"));
         view.updateWarning77?.();view.wrap77?.();
       }
       this.readIcons();
@@ -1025,9 +1305,9 @@ var Manager = class extends Plugin {
       frame = 0;
       if (disposed) return;
       const seen = new Set();
-      if (this.s.tabIcons77 && this.s.icons) workspace.iterateAllLeaves(leaf => {
+      if (this.s.tabIcons77 && this.s.icons) workspace.iterateRootLeaves(leaf => {
         const header = leaf.tabHeaderEl;
-        if (!header || header.closest(".workspace-sidedock")) return;
+        if (!header || header.closest(".workspace-sidedock,.mod-left-split,.mod-right-split")) return;
         const title = header.querySelector(".workspace-tab-header-inner-title");
         const inner = title?.parentElement;
         if (!inner) return;
@@ -1150,9 +1430,10 @@ var Manager = class extends Plugin {
     let nativeXUntil = 0;
     let hooked = false;
     const canMinimize = () => !disposed && !quitting && this.s.winMin &&
-      Date.now() >= allowCloseUntil && !win.isDestroyed() && !win.isMinimized();
+      Date.now() >= allowCloseUntil && !win.isDestroyed() && !win.isMinimized() &&
+      win.isFocused?.() !== false && !window.document?.querySelector(".modal-container,.prompt");
     const titleClick = (event) => {
-      if (event.button !== 0 || !event.target?.closest?.(".titlebar-button.mod-close") ||
+      if (event.button !== 0 || !event.target?.closest?.("body > .titlebar .titlebar-button.mod-close") ||
           !canMinimize()) return;
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -1166,7 +1447,7 @@ var Manager = class extends Plugin {
         if (win.hookWindowMessage && win.unhookWindowMessage &&
             win.isWindowMessageHooked?.(WM_NCLBUTTONDOWN) === false) {
           win.hookWindowMessage(WM_NCLBUTTONDOWN, (param) => {
-            nativeXUntil = param?.[0] === HTCLOSE && param[1] === 0 && this.s.winMin
+            nativeXUntil = param?.[0] === HTCLOSE && param[1] === 0 && canMinimize()
               ? Date.now() + 1500 : 0;
           });
           hooked = true;
@@ -1507,6 +1788,28 @@ var Manager = class extends Plugin {
     input.focus();
     input.select();
   }
+  attachments77(items){
+    const cache=this.app.metadataCache, candidates=new Map();
+    if(!items.some(({f})=>f.extension==="md")||items.some(({f})=>dir(f))||!cache?.resolvedLinks||!cache.isCacheClean?.())return new Set();
+    const selected=new Set(items.map(x=>x.path));
+    for(const {f,path} of items){
+      if(f.extension!=="md"||f.path!==path)continue;
+      for(const {link} of cache.getFileCache(f)?.embeds||[]){
+        const file=cache.getFirstLinkpathDest(link.split("#")[0],path);
+        if(file && /^(png|jpe?g|gif|webp|svg|bmp|avif|pdf|mp[34]|mov|wav|m4a|ogg|webm)$/i.test(file.extension)
+          && !selected.has(file.path) && cache.resolvedLinks[path]?.[file.path])candidates.set(file.path,file);
+      }
+    }
+    // Walk the existing link index once per deletion request, never once per image.
+    if(candidates.size)for(const path in cache.resolvedLinks){
+      if(selected.has(path))continue;
+      for(const dest in cache.resolvedLinks[path]){
+        candidates.delete(dest);
+        if(!candidates.size)return new Set();
+      }
+    }
+    return new Set(candidates.values());
+  }
   confirmTrash(entries) {
     const vault = this.app.vault;
     const items = entries.map((f) => ({ f, path: f.path }));
@@ -1515,6 +1818,14 @@ var Manager = class extends Plugin {
     modal.titleEl.setText(tr77("移到系统回收站？","Move to system trash?"));
     modal.contentEl.createEl("p", { text: items.length === 1 ? tr77("\u5C06\u5220\u9664\u300C", "Delete \u201C") + items[0].path + tr77("\u300D", "\u201D") + (dir(items[0].f) ? tr77("\u53CA\u5176\u5168\u90E8\u5185\u5BB9\u3002", " and all its contents?") : tr77("\u3002", "?")) : tr77("\u5C06\u5220\u9664\u9009\u4E2D\u7684 ", "Delete ") + items.length + tr77(" \u4E2A\u6587\u4EF6\u3002", " selected files?") });
     if (items.length > 1) modal.contentEl.createEl("p", { text: items.slice(0, 4).map((x) => x.path).join("\u3001") + (items.length > 4 ? "\u2026" : "") });
+    const extra=[...this.attachments77(items)].map(f=>({f,path:f.path,mtime:f.stat.mtime}));
+    let include=extra.length>0;
+    if(extra.length){
+      new Setting(modal.contentEl).setName(tr77("同时删除附件并清理最多两层空目录","Trash attachments and remove up to two empty folder levels")+" ("+extra.length+")")
+        .addToggle(t=>t.setValue(include).onChange(v=>include=v));
+      const paths=modal.contentEl.createEl("ul",{cls:"fm77-attachments"});
+      for(const item of extra)paths.createEl("li",{text:item.path});
+    }
     const bar = modal.contentEl.createDiv("modal-button-container");
     const cancel = bar.createEl("button", { text: tr77("\u53D6\u6D88", "Cancel") });
     cancel.onclick = () => modal.close();
@@ -1523,7 +1834,12 @@ var Manager = class extends Plugin {
       if (button.disabled) return;
       button.disabled = true;
       try {
-        await this.trash77(items);
+        if(include){
+          const allowed=this.attachments77(items);
+          if(extra.some(({f,path,mtime})=>!allowed.has(f)||path!==f.path||mtime!==f.stat.mtime))
+            throw Error(tr77("附件或引用已变化，请重新确认","Attachments or references changed. Confirm again."));
+        }
+        await this.trash77(items,include?extra:[]);
       } catch (err) {
         new Notice(tr77("\u64CD\u4F5C\u672A\u5B8C\u6210\uFF1A", "Could not complete the action: ") + err.message);
       } finally {
@@ -1535,6 +1851,7 @@ var Manager = class extends Plugin {
     modal.open();
     const choose=e=>{
       if(e.isComposing||e.metaKey||e.ctrlKey||e.altKey)return;
+      if(extra.length&&(e.key==="Tab"||e.target.closest?.(".setting-item")))return;
       if(!["ArrowLeft","ArrowRight","ArrowUp","ArrowDown","Enter","Escape","Tab"," "].includes(e.key))return;
       e.preventDefault();e.stopImmediatePropagation();
       if(e.repeat||button.disabled)return;
@@ -1830,6 +2147,8 @@ var Preferences = class extends PluginSettingTab {
     details.createEl("summary", { text: tr77("\u9AD8\u7EA7", "Advanced") });
     host = details.createDiv();
     head(tr77("纯文本编辑", "Plain text"));
+    toggle("scratch77",tr77("新标签页使用临时笔记","Use scratch notes for new tabs"),
+      tr77("仅用于 ⌘/Ctrl + T 和标签栏加号。关闭最后一个标签时保留原空白页。","Only for Cmd/Ctrl + T and the + button. Keep the default empty page after closing the last tab."));
     const editorToggle=new Setting(host).setName(tr77("启用纯文本编辑器","Enable the plain text editor")).setDesc(tr77("开启后，以下后缀的文件都会以纯文本方式打开。Markdown、PDF 和 Word 仍用原来的方式打开。","Files with the extensions listed below open as plain text. Markdown, PDF and Word keep their usual viewers."));
     const editorOptions=host.createDiv("fm77-text-options");
     editorOptions.hidden=!s.textEnabled;
@@ -1856,21 +2175,37 @@ var Preferences = class extends PluginSettingTab {
       feedback.setText(tr77("\u5DF2\u4FDD\u5B58 ", "Saved ") + extensions.length + tr77(" \u79CD\u540E\u7F00", " extensions"));
     };
     toggle("autoSave77", tr77("\u81EA\u52A8\u4FDD\u5B58\u6587\u672C", "Auto-save text"), tr77("\u5173\u95ED\u540E\u53EF\u6309 Ctrl / Cmd + S \u4FDD\u5B58\uFF0C\u5173\u95ED\u6587\u4EF6\u65F6\u4E5F\u4F1A\u4FDD\u5B58\u3002", "When off, use Ctrl / Cmd + S. Closing a file also saves it."));
-    new Setting(host).setName(tr77("\u6587\u672C\u81EA\u52A8\u6362\u884C", "Wrap lines")).addToggle((t) => t.setValue(s.wrap77).onChange((v) => {
-      s.wrap77 = v;
-      for (const leaf of this.app.workspace.getLeavesOfType(TEXT_ID)) leaf.view.wrap77?.();
-      p.changed();
-    }));
+    new Setting(host).setName(tr77("水平滚动条","Horizontal scrollbar"))
+      .setDesc(tr77("开启后长行可横向拖动，关闭后自动换行。","Scroll long lines horizontally. Turn off to wrap lines."))
+      .addToggle(t=>t.setValue(!s.wrap77).onChange(v=>{
+        s.wrap77=!v;
+        for(const {view} of editorLeaves77(this.app))view.wrap77?.();
+        p.saveData(s);
+      }));
     new Setting(host).setName(tr77("语法高亮","Syntax highlighting")).setDesc(tr77("与编辑器顶部的选择同步。选择「纯文本」可关闭高亮。","Matches the editor menu. Select Plain text to turn highlighting off.")).addDropdown(d=>{
       d.addOption("auto",tr77("按文件后缀","Auto")).addOption("plain",tr77("纯文本","Plain text"));
       for(const [k,v] of Object.entries(syntax.labels))d.addOption(k,v);
       d.setValue(s.lang77).onChange(value=>{
         s.lang77=value;
-        for(const leaf of this.app.workspace.getLeavesOfType(TEXT_ID))leaf.view.wrap77?.();
+        for(const leaf of editorLeaves77(this.app))leaf.view.wrap77?.();
         p.saveData(s);
       });
     });
     host=editorOptions.parentElement;
+    head(tr77("Markdown 表格增强","Markdown tables"));
+    const tableToggle=(el,key,title,desc="")=>new Setting(el).setName(title).setDesc(desc).addToggle(t=>t.setValue(!!s[key]).onChange(async value=>{
+      s[key]=value;
+      p.syncTables77();
+      t.setValue(s[key]);
+      options.hidden=!s.tables77;
+      await p.saveData(s);
+    }));
+    tableToggle(host,"tables77",tr77("启用表格增强","Enable table enhancements"),
+      tr77("拖动列线同步同列数表格，双击恢复列宽。悬停复制单元格，统一表头和标题间距。","Drag borders to resize tables with the same column count. Double-click to reset. Hover to copy cells. Normalize headers and spacing."));
+    const options=host.createDiv("fm77-text-options");
+    options.hidden=!s.tables77;
+    tableToggle(options,"tablePlain77",tr77("表格链接使用正文样式","Use plain text styling for table links"));
+    tableToggle(options,"tableInert77",tr77("禁止鼠标点击表格链接","Disable mouse clicks on table links"));
     head(tr77("双栏外观","Layout"));
     new Setting(host).setName(tr77("一级栏宽度（像素）","First pane width (px)"))
       .setDesc(tr77("按设备保存。拖动外侧边界只调整二级栏，双击内部分隔线恢复默认宽度。","Saved on this device. Drag the outer edge to resize the second pane. Double-click the divider to reset."))
@@ -1886,8 +2221,8 @@ var Preferences = class extends PluginSettingTab {
     toggle("showFiles", tr77("\u5DE6\u680F\u663E\u793A\u6839\u76EE\u5F55\u6587\u4EF6", "Show root files on the left"));
     const mod77=Platform.isMacOS?"Option":"Alt";
     toggle("focusShortcut77",tr77("列表与正文间切换焦点","Switch focus between list and document"),
-      tr77(`在文件行按 ${mod77} + → 进入正文，按 ${mod77} + ← 返回。鼠标点击正文后恢复编辑器快捷键。`,
-        `On a file, press ${mod77} + → to focus the document and ${mod77} + ← to return. Click the document to restore editor shortcuts.`));
+      tr77(`在文件行按 ${mod77} + → 进入正文，按 ${mod77} + ← 返回。鼠标点击正文后也可返回。`,
+        `On a file, press ${mod77} + → to focus the document and ${mod77} + ← to return. Returning also works after clicking the document.`));
     toggle("follow", tr77("\u5207\u6362\u7B14\u8BB0\u65F6\u81EA\u52A8\u5B9A\u4F4D", "Reveal active note automatically"));
     toggle("desktopPrompt77",tr77("文件操作提示","File transfer prompts"),tr77("移到桌面前确认，移动、复制或粘贴成功后提示。关闭后直接移动到桌面。外部拖入始终静默，重名和失败仍会提示。","Confirm moves to the desktop and show successful moves, copies and pastes. When off, desktop moves are immediate. Imports stay silent. Conflicts and failures are always shown."));
     head(tr77("外部应用","External apps"));
@@ -1903,9 +2238,11 @@ var Preferences = class extends PluginSettingTab {
     new Setting(host).setName(tr77("\u6062\u590D\u9ED8\u8BA4\u8BBE\u7F6E", "Reset settings")).addButton((b) => b.setButtonText(tr77("\u6062\u590D\u9ED8\u8BA4", "Reset")).onClick(() => {
       p.setSilent77(false);
       p.defaultWidth77();
+      s.tableWidths77={};
       Object.assign(s, defaults, { colors: {}, order: [], customMap: {}, typeIcons: {}, sort77:{}, manual77:{}, netOff77:[] });
+      p.syncTables77();
       p.applyNetwork77();
-      for (const { view } of this.app.workspace.getLeavesOfType(TEXT_ID)) view.wrap77?.();
+      for (const { view } of editorLeaves77(this.app)) view.wrap77?.();
       p.changed();
       this.display();
     }));
@@ -2071,18 +2408,29 @@ var Explorer = class extends ItemView {
       clearTimeout(this.redraw);
       this.redraw = setTimeout(() => this.render77(), 100);
     }));
-    this.registerEvent(w.on("file-open", (f) => {
-      if(this.root)this.crumbs77(f?.parent);
-      this.leftFile = f?.parent === base ? f : null;
-      this.chosen.clear();
-      if (f && this.s.follow && !this.keyOwner77() && this.contentEl.ownerDocument.activeElement?.entry!==f) this.locate(f);
-      else this.highlight();
-    }));
+    this.followTabs77(w,base);
     this.register(() => {
       clearTimeout(this.redraw);
       clearTimeout(this.delay);
     });
     this.render77();
+  }
+  followTabs77(w,base){
+    let current;
+    const syncFile=f=>{
+      if(f && current===f)return;
+      current=f;
+      if(this.root)this.crumbs77(f?.parent);
+      this.leftFile = f?.parent === base ? f : null;
+      this.chosen.clear();
+      if (f && this.s.follow && this.keyOwner77()!==f && this.contentEl.ownerDocument.activeElement?.entry!==f) this.locate(f);
+      else this.highlight(f);
+    };
+    this.registerEvent(w.on("file-open",syncFile));
+    this.registerEvent(w.on("active-leaf-change",leaf=>{
+      const f=leaf?.view.file;
+      if(f&&leaf.getRoot()===w.rootSplit)syncFile(f);
+    }));
   }
   jump77(folder){
     const base=this.app.vault.getRoot();
@@ -2823,6 +3171,20 @@ var Explorer = class extends ItemView {
     row.draggable=false;
     return row;
   }
+  copyPath77(e,host){
+    if(e.isComposing||!(e.code==="KeyC"||e.key==="c"||e.key==="C"))return;
+    if(!(Platform.isMacOS?e.metaKey&&e.altKey&&!e.ctrlKey&&!e.shiftKey:
+        Platform.isWin&&e.ctrlKey&&e.shiftKey&&!e.altKey&&!e.metaKey))return;
+    if(!host.contains(e.target)||e.target.closest("input,textarea,[contenteditable=true]"))return;
+    const f=e.target.closest(".fm77-row")?.entry;
+    const files=this.chosen.size&&(!f||this.chosen.has(f))?[...this.chosen]:f?[f]:[];
+    if(!files.length)return;
+    e.preventDefault();e.stopImmediatePropagation();
+    if(e.repeat)return;
+    const text=files.map(x=>this.app.vault.adapter.getFullPath(x.path)).join("\n");
+    host.ownerDocument.defaultView.navigator.clipboard.writeText(text)
+      .then(()=>new Notice(tr77("已复制路径","Path copied"),1200),err=>new Notice(err.message));
+  }
   wireKeys77(host){
     const doc=host.ownerDocument,win=doc.defaultView;
     let owner=null,frame=0;
@@ -2861,9 +3223,9 @@ var Explorer = class extends ItemView {
       });
     };
     const workspace=this.app.workspace;
-    let entered=null,pending=null;
+    let pending=null;
     const heldArrows=new Set();
-    const reset=()=>{heldArrows.clear();entered=pending=null};
+    const reset=()=>{heldArrows.clear();pending=null};
     this.register(reset);
     this.registerDomEvent(win,"pointerdown",reset,true);
     // A transient window blur during workspace restore must not forget the
@@ -2879,7 +3241,6 @@ var Explorer = class extends ItemView {
     const blocked=()=>doc.querySelector(".modal-container,.menu,.prompt");
     const enter=async row=>{
       const file=row.entry, token=pending={};
-      entered=null;
       release();
       this.lastClick77=null;
       this.chosen.clear();
@@ -2925,7 +3286,6 @@ var Explorer = class extends ItemView {
               }
             if(!valid())return;
             if(view.contentEl.contains(doc.activeElement)){
-              entered={file,leaf};
               signal(view.contentEl);
               return;
             }
@@ -2938,13 +3298,14 @@ var Explorer = class extends ItemView {
     };
     this.registerDomEvent(win,"keydown",e=>{
       if(e.key==="Alt")return;
+      if(e.altKey||e.shiftKey)this.copyPath77(e,host);
       // Consume repeats only for a press handled here, even after focus has moved.
       if(!e.repeat)heldArrows.delete(e.key);
       if(e.repeat && heldArrows.has(e.key) && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.isComposing && !blocked()){
         e.preventDefault();e.stopImmediatePropagation();return;
       }
       pending=null;
-      if(!this.s.focusShortcut77){entered=null;return}
+      if(!this.s.focusShortcut77)return
       if(!e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||e.isComposing||
         (e.key!=="ArrowRight"&&e.key!=="ArrowLeft")||blocked())return;
       const target=e.target;
@@ -2957,16 +3318,17 @@ var Explorer = class extends ItemView {
         if(!e.repeat){heldArrows.add(e.key);void enter(target)}
         return;
       }
-      if(!entered || !host.isShown() || e.repeat)return;
-      const {file,leaf}=entered;
-      if(leaf.view.file!==file||!leaf.view.contentEl.contains(target)){entered=null;return}
-      const find=()=>[...host.querySelectorAll(".fm77-row")].find(r=>r.entry===file);
+      if(!host.isShown()||e.repeat||host.contains(target))return;
+      const leaf=workspace.getMostRecentLeaf(workspace.rootSplit);
+      const view=leaf?.view,file=view?.file;
+      if(!file||view.containerEl.ownerDocument!==doc||
+        !(target===doc.body||target===doc.documentElement||view.contentEl?.contains(target)))return;
+      const find=()=>this.fileRows77?.get(file);
       let row=find();
       if(!row){this.locate(file);row=find()}
       if(!row?.isShown())return;
       e.preventDefault();e.stopImmediatePropagation();
       heldArrows.add(e.key);
-      entered=null;
       host.addClass("fm77-keyboard");
       this.keyboardFocus77(row);
       this.holdRow77(row);

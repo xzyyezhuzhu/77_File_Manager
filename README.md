@@ -28,7 +28,17 @@ Use ↑ and ↓ to browse folders and refresh the right pane. Press → to selec
 
 ![Use ↓ and ↑ to browse, → to expand and preview, then switch focus and return with ←](assets/keys-en.webp)
 
-Previewing keeps focus in the list. Press **Option + →** to focus the document and **Option + ←** to return. On Windows use **Alt** instead of Option. Click the document to restore editor shortcuts. Turn off focus switching in **Advanced → Navigation and sorting**.
+Previewing keeps focus in the list. Press **Option + →** to focus the document and **Option + ←** to return. On Windows use **Alt** instead of Option. The return shortcut also works after clicking the document. Turn off focus switching in **Advanced → Navigation and sorting**.
+
+With focus in the file list, press **Option+Cmd+C** (Windows **Ctrl+Shift+C**) to copy absolute paths, one per line.
+
+Enable **Advanced → Plain text → Use scratch notes for new tabs**, then press Cmd+T or Ctrl+T. Choose highlighting per scratch tab. Click **Save as** or press Cmd+S / Ctrl+S and enter a name. Click **Vault root** to browse one level at a time and **Save here** to confirm. Search filters the current level. Names without an extension use .md.
+
+## Markdown tables
+
+Enable **Advanced → Markdown tables** to resize columns and copy cell text in Reading view and Live Preview. This module is off by default. Disable the standalone table plugin first. Existing widths are imported when available.
+
+Drag a divider to resize tables with the same column count. Press Esc to cancel or double-click to reset that column count. Use the command palette to reset all widths. Plain link styling and blocking mouse clicks are separate opt-in settings.
 
 ## Highlight network configurations in text and Markdown
 
@@ -69,6 +79,7 @@ Save before moving files out of the vault. Drag outside the window and choose a 
 ## More file operations
 
 - Click empty list space and press an arrow to select the first row. Press Cmd+W or Ctrl+W in the list to close the document. Plain text saves preserve UTF-8 BOM and line endings.
+- Deleting a note includes embedded attachments with no other indexed references by default. Cleanup starts at each attachment’s folder and removes at most two empty levels. It stops at nonempty folders, the selected notes’ folders and the vault root. Uncheck the option to keep attachments and folders.
 - Focus the list and press Cmd+Backspace or Ctrl+Delete. Use arrow keys and Enter to confirm, or Esc to cancel. Files go to system trash. Cmd/Ctrl+Z can restore small files from memory within this session, leaving the original in system trash. Restore folders or batches over 16 MiB from system trash. History is limited to 30 groups and 16 MiB of file contents.
 
 | Action | How |

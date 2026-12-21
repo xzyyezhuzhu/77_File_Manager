@@ -3,8 +3,8 @@ const fs = require("node:fs");
 const { EventEmitter } = require("node:events");
 const source = fs.readFileSync("main.js", "utf8");
 assert.ok(Buffer.byteLength(source) < 5000000, "Sync Standard file size limit");
-const load = new Function("module", "require", "window", source + "\nreturn { Manager, stock };");
-function fixture(mac = false, occupied = false) {
+const load = new Function("module", "require", "window", "KeyboardEvent", source + "\nreturn { Manager, stock, Explorer, defaults, TEXT_ID, Scratch77, SCRATCH_ID };");
+function fixture(mac = false, occupied = false, mocks = {}) {
   const win = new EventEmitter(), app = new EventEmitter(), window = new EventEmitter();
   window.addEventListener = window.on;
   window.removeEventListener = window.off;
@@ -21,11 +21,11 @@ function fixture(mac = false, occupied = false) {
     unhookWindowMessage: code => hooks.delete(code),
     close() { win.emit("close", {preventDefault: assert.fail}); }
   });
-  const obsidian = new Proxy({Platform: {isWin: !mac, isMacOS: mac}},
+  const obsidian = new Proxy({...mocks,Platform: {isWin: !mac, isMacOS: mac}},
     {get: (obj, key) => obj[key] || class {}});
   const electron = {remote: {app, getCurrentWindow: () => win}};
-  const { Manager, stock } = load({}, key =>
-    key === "obsidian" ? obsidian : key === "electron" ? electron : require(key), window);
+  const { Manager, stock, Explorer, defaults, TEXT_ID, Scratch77, SCRATCH_ID } = load({}, key =>
+    key === "obsidian" ? obsidian : key === "electron" ? electron : require(key), window, class {constructor(type,init){Object.assign(this,init)}});
   const manager = Object.assign(Object.create(Manager.prototype), {
     s: {winMin: true, macMin: true},
     app: {plugins: {getPlugin: () => null}},
@@ -34,11 +34,11 @@ function fixture(mac = false, occupied = false) {
   manager.setupWindow();
   function blocked(target, name) {
     let result = false;
-    target.emit(name, {button: 0, target: {closest: sel => sel === ".titlebar-button.mod-close"},
+    target.emit(name, {button: 0, target: {closest: sel => sel === "body > .titlebar .titlebar-button.mod-close"},
       preventDefault() { result = true; }, stopImmediatePropagation() {}});
     return result;
   }
-  return {win, app, window, hooks, manager, stock, cleanup,
+  return {win, app, window, hooks, manager, stock, cleanup, Explorer, defaults, TEXT_ID, Scratch77, SCRATCH_ID,
     close: () => blocked(win, "close"), click: () => blocked(window, "click"),
     unload: () => blocked(window, "beforeunload")};
 }
@@ -229,7 +229,8 @@ async function testTransferNotices(){
 testTransferNotices().then(testDesktopTransfer).then(testFolderChoice).catch(err=>{console.error(err);process.exitCode=1});
 
 async function testFolderChoice(){
-  const path=require("node:path"),io=fs.promises,transfer=require("./desktop-transfer");
+  // Isolate the EXDEV simulation from concurrent filesystem tests.
+  const path=require("node:path"),io=Object.create(fs.promises),transfer=require("./desktop-transfer");
   const tmp=await io.mkdtemp(path.join(require("node:os").tmpdir(),"fm77-choice-"));
   const vault=path.join(tmp,"vault"),dest=path.join(tmp,"其他 目录"),plugins=path.join(vault,".obsidian","plugins");
   const messages=[],entries=[{path:"123.txt"},{path:"目录"}];
@@ -239,7 +240,7 @@ async function testFolderChoice(){
     return {canceled,filePaths:[dest]};
   }}};
   const obsidian=new Proxy({Notice:class {constructor(msg){messages.push(msg)}}},{get:(o,k)=>o[k]||class {}});
-  const {Manager}=load({},k=>k==="obsidian"?obsidian:k==="electron"?{remote}:require(k),{});
+  const {Manager}=load({},k=>k==="obsidian"?obsidian:k==="electron"?{remote}:k==="fs"?{promises:io}:require(k),{});
   const adapter={getFullPath:p=>path.join(vault,p),getBasePath:()=>vault};
   const manager=Object.assign(Object.create(Manager.prototype),{s:{desktopPrompt77:true},
     app:{vault:{adapter,getAbstractFileByPath:p=>entries.find(f=>f.path===p)}}});
@@ -282,3 +283,400 @@ async function testFolderChoice(){
     console.log("Folder choice, cancel, conflict, simulated EXDEV, actual moves and protected plugins passed");
   }finally{await io.rm(tmp,{recursive:true,force:true})}
 }
+
+{
+  const env=fixture(), {manager:m,window,win,hooks,Explorer,defaults,TEXT_ID}=env;
+  window.document={querySelector:()=>({})};
+  assert.equal(env.click(),false);
+  hooks.get(0xa1)(Buffer.from([20,0]));
+  window.document.querySelector=()=>null;
+  assert.equal(env.close(),false);
+  win.isFocused=()=>false;
+  assert.equal(env.click(),false);
+  env.cleanup();
+  m.s={...defaults};
+  assert.equal(m.s.wrap77,true);
+  const file={path:"a.txt",extension:"txt"}, updates=[];
+  let type="markdown",refresh=0;
+  const leaf={view:{file,wrap77:()=>refresh++},getViewState:()=>({type,pinned:true}),
+    setViewState:async state=>updates.push(state)};
+  const workspace=m.app.workspace={iterateAllLeaves:fn=>fn(leaf),getMostRecentLeaf:()=>leaf};
+  m.syncExtension77(file,"a.md");
+  assert.deepEqual(updates[0],{type:TEXT_ID,state:{file:file.path},active:false,pinned:true});
+  type=TEXT_ID;
+  Object.assign(file,{path:"a.py",extension:"py"});
+  m.syncExtension77(file,"a.txt");
+  assert.equal(refresh,1);
+  Object.assign(file,{path:"a.md",extension:"md"});
+  m.syncExtension77(file,"a.py");
+  assert.equal(updates[1].type,"markdown");
+  const img={path:"a.png",extension:"png"};
+  const items=[{f:file,path:file.path}];
+  const cache=m.app.metadataCache={isCacheClean:()=>true,getFileCache:()=>({embeds:[{link:img.path},{link:img.path}]}),
+    getFirstLinkpathDest:()=>img,resolvedLinks:{"a.md":{"a.png":2}}};
+  assert.deepEqual([...m.attachments77(items)],[img]);
+  cache.resolvedLinks["b.md"]={"a.png":1};
+  assert.equal(m.attachments77(items).size,0);
+  delete cache.resolvedLinks["b.md"];
+  cache.isCacheClean=()=>false;
+  assert.equal(m.attachments77(items).size,0);
+
+  for(const mac of [true,false]){
+    const {manager,cleanup}=fixture(mac);
+    class Switcher{onChooseSuggestion(hit,e){return (mac?e.metaKey:e.ctrlKey)?(e.altKey?"split":"tab"):"reuse"}}
+    manager.app.internalPlugins={getEnabledPluginById:()=>({QuickSwitcherModal:Switcher})};
+    let revert;
+    manager.register=fn=>revert=fn;
+    manager.setupSwitcher77();
+    const modal=new Switcher();
+    assert.equal(modal.onChooseSuggestion({type:"file"},{}),"tab");
+    assert.equal(modal.onChooseSuggestion({type:"alias"},{button:0}),"tab");
+    assert.equal(modal.onChooseSuggestion(null,{ctrlKey:true,metaKey:true,altKey:true}),"split");
+    revert();
+    assert.equal(modal.onChooseSuggestion({},{}),"reuse");
+    cleanup();
+  }
+  const enter={preventDefault(){},stopImmediatePropagation(){}};
+  const doc={body:{},defaultView:{},querySelector:()=>null};
+  const host={ownerDocument:doc,isShown:()=>true,contains:()=>false,addClass(){}};
+  const bodyText={closest:()=>null},row={entry:file,isShown:()=>true};
+  Object.assign(leaf.view,{containerEl:{ownerDocument:doc},contentEl:{contains:t=>t===bodyText}});
+  let focus=0;
+  const view=Object.assign(Object.create(Explorer.prototype),{app:m.app,s:m.s,left:{},list:{},
+    fileRows77:new Map([[file,row]]),register(){},keyboardFocus77:r=>{assert.equal(r,row);focus++},
+    registerDomEvent(el,key,fn){if(el===doc.defaultView)doc.defaultView[key]=(doc.defaultView[key]||[]).concat(fn)}});
+  view.wireKeys77(host);
+  const back=target=>doc.defaultView.keydown[0]({...enter,key:"ArrowLeft",altKey:true,target});
+  back(bodyText);back(doc.body);back({closest:()=>true});
+  assert.equal(focus,2);
+  m.s.focusShortcut77=false;back(bodyText);assert.equal(focus,2);
+  console.log("Settings close, extension changes, attachment exclusions, quick switcher and keyboard return passed");
+}
+{
+  const {manager,Explorer,defaults,window,cleanup}=fixture();
+  const w=new EventEmitter(),base={},f={parent:{}},g={parent:{}};
+  w.rootSplit={};
+  const calls=[];
+  const explorer=Object.assign(Object.create(Explorer.prototype),{
+    s:{...defaults},registerEvent(){},chosen:new Set(),keyOwner77:()=>null,
+    contentEl:{ownerDocument:{}},locate:file=>calls.push(file),highlight(){}
+  });
+  explorer.followTabs77(w,base);
+  const switchTab=file=>w.emit("active-leaf-change",{getRoot:()=>w.rootSplit,view:{file}});
+  switchTab(f);w.emit("file-open",f);switchTab(g);
+  explorer.s.follow=false;switchTab(f);
+  assert.deepEqual(calls,[f,g]);
+  const vault=new EventEmitter();
+  let render;
+  window.requestAnimationFrame=fn=>{render=fn;return 1};
+  w.onLayoutReady=fn=>fn();
+  w.iterateRootLeaves=fn=>fn({tabHeaderEl:{closest:sel=>sel.includes(".mod-right-split"),querySelector:assert.fail}});
+  w.iterateAllLeaves=assert.fail;
+  Object.assign(manager,{app:{workspace:w,vault},s:defaults,registerEvent(){},register(){}});
+  manager.setupTabs77();render();cleanup();
+  console.log("Tab following, duplicate events and sidebar exclusions passed");
+}
+async function checkFolders(){
+  const io=fs.promises,path=require("node:path");
+  const png=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=","base64");
+  const temp=await io.mkdtemp(path.join(require("node:os").tmpdir(),"fm77-vault-"));
+  let count=0;
+  async function run(label,images,removed,{notes=["Cloud/a.md"],keep=[],shared=[],skip=false,race,fail,symlink}={}){
+    const {manager:m,cleanup}=fixture();
+    const base=path.join(temp,String(++count)),root=path.join(base,"vault"),trash=path.join(base,"trash");
+    const full=p=>path.join(root,p),exists=p=>fs.existsSync(full(p));
+    const files=new Map(),content=new Map(),refs={},folders=new Set(["."]);
+    await io.mkdir(root,{recursive:true});await io.mkdir(trash);
+    if(symlink){
+      await io.mkdir(path.join(base,"external"));
+      await io.symlink(path.join(base,"external"),full("link"),"junction");
+    }
+    const put=async(p,data)=>{
+      let dir=path.posix.dirname(p);
+      await io.mkdir(full(dir),{recursive:true});
+      while(dir!=="."){folders.add(dir);dir=path.posix.dirname(dir)}
+      await io.writeFile(full(p),data);
+      content.set(p,data);
+      const stat=await io.stat(full(p));
+      files.set(p,{path:p,stat,extension:path.extname(p).slice(1)});
+    };
+    const gif=Buffer.from("R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==","base64");
+    const svg=Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"><circle r="1"/></svg>');
+    for(const p of images)await put(p,p.endsWith(".gif")?gif:p.endsWith(".svg")?svg:png);
+    for(const p of keep)await put(p,Buffer.from("keep"));
+    const note=async(p,paths)=>{
+      refs[p]=Object.fromEntries(paths.map(link=>[link,1]));
+      await put(p,Buffer.from(paths.map(link=>"![["+link+"]]").join("\n")));
+    };
+    for(const p of notes)await note(p,images);
+    if(shared.length)await note("Other/ref.md",shared);
+    m.undoStack77=[];
+    m.app.metadataCache={isCacheClean:()=>true,resolvedLinks:refs,
+      getFileCache:f=>({embeds:[...content.get(f.path).toString().matchAll(/!\[\[([^\]]+)\]\]/g)].map(x=>({link:x[1]}))}),
+      getFirstLinkpathDest:link=>files.get(link)};
+    const trashed=[];
+    m.app.vault={getRoot:()=>null,getAbstractFileByPath:p=>exists(p)&&files.get(p),
+      adapter:{getFullPath:full,exists,trashSystem:async p=>{
+        if(p===fail)return false;
+        await io.rename(full(p),path.join(trash,String(trashed.length)));
+        trashed.push(p);
+        if(race&&p===images.at(-1))await put(race,Buffer.from("new"));
+        return true;
+      }},
+      readBinary:f=>io.readFile(full(f.path)),createFolder:p=>io.mkdir(full(p)),
+      createBinary:(p,data)=>io.writeFile(full(p),data,{flag:"wx"})};
+    const items=notes.map(p=>({path:p,f:files.get(p)}));
+    const extra=[...m.attachments77(items)].map(f=>({f,path:f.path}));
+    const expected=[...notes,...(skip?[]:images.filter(p=>!shared.includes(p)))];
+    if(fail)expected.splice(expected.indexOf(fail));
+    const operation=m.trash77(items,skip?[]:extra);
+    if(fail)await assert.rejects(operation);else await operation;
+    assert.deepEqual(trashed,expected,label);
+    for(const dir of folders)assert.equal(exists(dir),!removed.includes(dir),label+" "+dir);
+    for(const dir of removed)assert.ok(folders.has(dir),label+" missing setup "+dir);
+    for(const [p,data] of content){
+      if(expected.includes(p))assert.equal(exists(p),false,label+" "+p);
+      else assert.deepEqual(await io.readFile(full(p)),data,label+" retained "+p);
+    }
+    await m.undo77();
+    assert.equal(m.undoStack77.length,0,label);
+    for(const [p,data] of content)assert.deepEqual(await io.readFile(full(p)),data,label+" undo "+p);
+    cleanup();
+  }
+  try{
+    await run("original layout",["Cloud/图片/a/x.png","Cloud/图片/a/y.png"],["Cloud/图片/a","Cloud/图片"]);
+    await run("custom leaf",["Cloud/截图 资源/非同名/屏幕 快照.PNG"],["Cloud/截图 资源/非同名","Cloud/截图 资源"]);
+    await run("centralized",["Attachments/x.png"],["Attachments"]);
+    await run("same as note",["Cloud/x.png"],[]);
+    await run("one below note",["Cloud/assets/x.png"],["Cloud/assets"]);
+    await run("root files",["x.png"],[],{notes:["a.md"]});
+    await run("two level cap",["Media/2026/12/x.png"],["Media/2026/12","Media/2026"]);
+    await run("hidden file",["Media/sub/x.png"],[],{keep:["Media/sub/.keep"]});
+    await run("sibling",["Media/sub/x.png"],["Media/sub"],{keep:["Media/b/y.png"]});
+    await run("other file",["Media/sub/x.png"],[],{keep:["Media/sub/readme.md"]});
+    await run("shared image",["Media/sub/x.png","Media/sub/y.png"],[],{shared:["Media/sub/y.png"]});
+    await run("only shared",["Media/x.png"],[],{shared:["Media/x.png"]});
+    await run("several notes",["Cloud/assets/x.png","Blog/y.png","Else/z.png"],["Cloud/assets","Else"],{notes:["Cloud/a.md","Blog/b.md"]});
+    await run("common parent",["M/1/x.png","M/2/y.png"],["M/1","M/2","M"]);
+    await run("nested",["M/x.png","M/sub/y.png"],["M/sub","M"]);
+    await run("unchecked",["M/sub/x.png"],[],{skip:true});
+    await run("late file",["M/sub/x.png"],[],{race:"M/sub/new.png"});
+    await run("partial trash refusal",["M/sub/x.png","M/sub/y.png"],[],{fail:"M/sub/y.png"});
+    await run("linked ancestor",["link/sub/x.png"],[],{symlink:true});
+    await run("mixed formats",["Attachments/other name/x.gif","Attachments/other name/y.svg","Attachments/other name/z.PNG"],["Attachments/other name","Attachments"]);
+    await run("case variant note folder",["cloud/x.png"],[]);
+    await run("Unicode equivalent folder",["Cafe\u0301/sub/x.png"],["Cafe\u0301/sub"],{notes:["Café/a.md"]});
+    await run("note directory shared by children",["Cloud/a/x.png","Cloud/b/y.png"],["Cloud/a","Cloud/b"]);
+    await run("many images",Array.from({length:120},(_,i)=>"M/"+i%6+"/"+i+".png"),["M",...Array.from({length:6},(_,i)=>"M/"+i)]);
+    console.log(count,"isolated vault deletion and byte-for-byte undo scenarios passed");
+  }finally{await io.rm(temp,{recursive:true,force:true})}
+}
+checkFolders();
+async function checkScratch(){
+  const {manager:m,defaults,SCRATCH_ID,Scratch77,cleanup}=fixture();
+  const w={rootSplit:{}},events=[],settings={...defaults};
+  const empty=()=>({view:{getViewType:()=>"empty"},getRoot:()=>w.rootSplit,
+    setViewState:async state=>events.push(state.type)});
+  const command={checkCallback:check=>{if(!check)w.activeLeaf=empty();return true}};
+  m.app.workspace=w;m.app.commands={findCommand:()=>command};m.s=settings;
+  let click,restore;
+  m.registerDomEvent=(el,name,fn)=>click=fn;
+  m.register=fn=>restore=fn;
+  m.setupScratch77();
+  command.checkCallback(false);
+  assert.equal(events.length,0);
+  settings.scratch77=true;
+  w.activeLeaf=empty();
+  command.checkCallback(true);
+  assert.equal(events.length,0);
+  command.checkCallback(false);
+  click({target:{closest:()=>true}});
+  assert.deepEqual(events,[SCRATCH_ID,SCRATCH_ID]);
+  restore();command.checkCallback(false);assert.equal(events.length,2);
+  let closed=0,asked=0,value;
+  const view=Object.assign(Object.create(Scratch77.prototype),{leaf:{detach:()=>closed++},
+    app:{saveLocalStorage:(k,v)=>value=v,loadLocalStorage:()=>value},
+    area77:mockArea("你好"),state77:doc=>({doc}),id77:"a",register(){},prompt77:closing=>{if(closing)asked++}});
+  await view.onOpen();view.leaf.detach();
+  assert.equal(asked,1);assert.equal(closed,0);
+  view.backup77();view.text77="";
+  await view.setState({draft:"b"});assert.equal(view.text77,"你好");
+  view.text77="";view.leaf.detach();assert.equal(closed,1);
+  cleanup();
+}
+checkScratch().then(()=>console.log("Explicit new tabs, default off, fallback, draft and close guard passed"));
+function mockArea(doc){
+  return {state:{doc},setState(s){this.state=s},focus(){}};
+}
+async function checkSave(){
+  let modal,picker,created,opened,closed=0,writes=0;
+  class Modal{
+    constructor(){
+      modal=this;this.titleEl={setText(){}};
+      this.contentEl={createEl:()=>this.path={value:"",focus(){}},
+        createDiv:cls=>cls==="fm77-location"?{createSpan(){},createEl:()=>this.choose={setText(){}}}:
+          {children:this.buttons=[],createEl:()=>{const b={};this.buttons.push(b);return b}}};
+    }
+    open(){}
+    close(){this.onClose()}
+  }
+  class FuzzySuggestModal{
+    inputEl={value:"",focus(){}};
+    resultContainerEl={scrollTop:100};
+    setPlaceholder(text){this.placeholder=text}
+    open(){picker=this;this.updateSuggestions()}
+    close(){this.closed=true}
+    updateSuggestions(){this.labels=this.getItems().map(this.getItemText)}
+    pick(i){this.selectSuggestion({item:this.getItems()[i]})}
+  }
+  class TFolder{
+    constructor(name,parent){
+      this.name=name;this.parent=parent;this.children=[];
+      this.path=parent?.parent?parent.path+"/"+name:name;
+      parent?.children.push(this);
+    }
+    isRoot(){return !this.parent}
+  }
+  const {Scratch77,cleanup}=fixture(true,false,{Modal,FuzzySuggestModal,TFolder});
+  const root=new TFolder("/"),code=new TFolder("Code",root),cloud=new TFolder("Cloud",root);
+  const folder=new TFolder("测试 目录",cloud),deep=new TFolder("第三层",folder);
+  root.children.push({name:"file.md"});
+  const all=[code,cloud,folder,deep];
+  const leaf={openFile:async f=>opened=f,detach:()=>closed++};
+  let exists=true;
+  const app={saveLocalStorage(){},vault:{getRoot:()=>root,
+    getAbstractFileByPath:p=>p==="taken.md"||all.find(f=>f.path===p&&(f!==folder||exists)),
+    create:async(p,text)=>{if(p.endsWith("fail.md"))throw Error("disk full");writes++;return created={p,text}}}};
+  const view=leaf.view=Object.assign(Object.create(Scratch77.prototype),{leaf,area77:mockArea("draft"),state77:doc=>({doc}),app});
+  const save=async name=>{modal.path.value=name;await modal.buttons.at(-1).onclick()};
+  view.prompt77(true);modal.buttons[0].onclick();
+  assert.equal(view.text77,"draft");assert.equal(closed,0);
+  view.prompt77(false);assert.equal(modal.path.value,"");
+  for(const name of ["","   ","taken.md","../escape","/test","a//b","x:txt","NUL.txt","a.","fail"]){
+    await save(name);
+    assert.equal(created,undefined,name);assert.equal(view.text77,"draft");assert.ok(!modal.buttons.at(-1).disabled);
+  }
+  modal.choose.onclick();assert.deepEqual(picker.labels,["库根目录","Cloud","Code"]);
+  picker.inputEl.value="cl";picker.pick(1);
+  assert.deepEqual(picker.labels,["本目录下","↑ 返回上一级","测试 目录"]);
+  assert.equal(picker.inputEl.value,"");assert.equal(picker.resultContainerEl.scrollTop,0);
+  picker.pick(2);assert.ok(picker.placeholder.includes(folder.path));picker.pick(2);
+  assert.deepEqual(picker.labels,["本目录下","↑ 返回上一级"]);
+  picker.pick(1);picker.pick(1);picker.pick(1);assert.equal(picker.getItems()[0],root);
+  picker.pick(1);picker.close();
+  modal.choose.onclick();assert.equal(picker.getItems()[0],root);
+  picker.pick(1);exists=false;picker.pick(2);assert.equal(picker.getItems()[0],root);
+  exists=true;picker.pick(1);picker.pick(2);picker.pick(0);assert.ok(picker.closed);
+  modal.choose.onclick();assert.equal(picker.getItems()[0],folder);picker.close();
+  exists=false;await save("moved");assert.equal(writes,0);exists=true;
+  await save("记录");assert.deepEqual(opened,{p:"Cloud/测试 目录/记录.md",text:"draft"});assert.equal(view.text77,"");
+  view.text77="ok";view.prompt77(true);await save("memo.txt");
+  assert.deepEqual(created,{p:"memo.txt",text:"ok"});assert.equal(closed,1);
+  view.text77="discard";view.prompt77(true);modal.buttons[1].onclick();
+  assert.equal(view.text77,"");assert.equal(closed,2);assert.equal(writes,2);
+  view.text77="next";view.prompt77(false);modal.choose.onclick();picker.pick(1);picker.pick(0);
+  await save("here.md");assert.equal(created.p,"Cloud/here.md");
+  for(let n=0;n<110;n++)all.push(new TFolder("Dir"+n,code));
+  view.text77="deep";view.prompt77(false);modal.choose.onclick();picker.pick(2);
+  assert.equal(picker.limit,112);assert.equal(picker.labels.at(-1),"Dir109");
+  picker.pick(1);picker.pick(1);picker.pick(2);picker.pick(2);picker.pick(0);
+  await save("leaf");assert.equal(created.p,"Cloud/测试 目录/第三层/leaf.md");
+  view.text77="root";view.prompt77(false);modal.choose.onclick();picker.pick(0);
+  await save("root");assert.equal(created.p,"root.md");
+  console.log("Root, current folder, descent, parent, cancel, stale folder, 110 siblings and deep save passed");
+  cleanup();
+}
+checkSave().then(()=>console.log("Scratch filename validation, conflicts, I/O failure, folder choice, cancel, save and discard passed"));
+for(const mac of [true,false]){
+  const {Explorer,cleanup}=fixture(mac);
+  const a={path:"中文/file name.md"},b={path:"Folder"},written=[];
+  const host={contains:t=>t.inside,ownerDocument:{defaultView:{navigator:{clipboard:{writeText:async text=>written.push(text)}}}}};
+  const view=Object.assign(Object.create(Explorer.prototype),{chosen:new Set(),app:{vault:{adapter:{getFullPath:p=>"/vault/"+p}}}});
+  const target={inside:true,closest:sel=>sel===".fm77-row"?{entry:a}:null};
+  let consumed=0;
+  const fire=(args={})=>view.copyPath77({target,code:"KeyC",key:mac?"ç":"C",altKey:mac,metaKey:mac,ctrlKey:!mac,shiftKey:!mac,
+    preventDefault(){consumed++},stopImmediatePropagation(){},...args},host);
+  fire();view.chosen=new Set([a,b]);fire();
+  for(const extra of [{isComposing:true},{ctrlKey:mac},{altKey:!mac},{shiftKey:mac},{metaKey:!mac},{code:"KeyX",key:"x"},
+    {target:{inside:false}},{target:{inside:true,closest:()=>true}}])fire(extra);
+  assert.equal(consumed,2);
+  fire({repeat:true});
+  assert.deepEqual(written,["/vault/中文/file name.md","/vault/中文/file name.md\n/vault/Folder"]);
+  cleanup();
+}
+console.log("macOS Option-C character, Windows shortcut, multiple paths and ignored key combinations passed");
+{
+  const {manager,cleanup}=fixture();
+  const note={path:"A/docs/n.md",extension:"md"},other={path:"B/b.md",extension:"md"};
+  const photo={path:"Media/相册/x.JPG",extension:"JPG"},pdf={path:"docs/shared.pdf",extension:"pdf"};
+  const files=new Map([["x.JPG",photo],["shared.pdf",pdf],["b.md",other]]);
+  const cache=manager.app.metadataCache={
+    isCacheClean:()=>true,
+    getFileCache:()=>({embeds:["x.JPG","x.JPG","shared.pdf#page=3","missing.png","b.md"].map(link=>({link}))}),
+    getFirstLinkpathDest:name=>files.get(name),
+    resolvedLinks:{[note.path]:{[photo.path]:2,[pdf.path]:1,[other.path]:1},[other.path]:{[pdf.path]:1}}
+  };
+  const selected=[{f:note,path:note.path}];
+  assert.deepEqual([...manager.attachments77(selected)],[photo]);
+  assert.deepEqual([...manager.attachments77([...selected,{f:other,path:other.path}])],[photo,pdf]);
+  cache.resolvedLinks["new.md"]={[photo.path]:1};
+  assert.equal(manager.attachments77(selected).size,0);
+  delete cache.resolvedLinks["new.md"];note.path="moved.md";
+  assert.equal(manager.attachments77(selected).size,0);
+  cleanup();
+  console.log("Independent attachment paths, duplicate embeds, shared PDF, missing link, move and reference changes passed");
+}
+
+async function checkTables(){
+  const {manager,defaults,cleanup}=fixture(false);
+  manager.s={...defaults};
+  assert.equal(manager.s.tables77,false);
+  assert.equal(manager.s.tablePlain77,false);
+  assert.equal(manager.s.tableInert77,false);
+  manager.syncTables77();
+  assert.ok(!manager.tables77);
+  manager.app.plugins.enabledPlugins=new Set(["table-cell-copy"]);
+  manager.s.tables77=true;
+  manager.syncTables77();
+  assert.equal(manager.s.tables77,false);
+  let removed=0;
+  manager.tables77={};
+  manager.removeChild=()=>removed++;
+  manager.syncTables77();manager.syncTables77();
+  assert.equal(removed,1);
+  const tables={};
+  new Function("module","require",fs.readFileSync("tables.js","utf8"))(tables,key=>{
+    assert.equal(key,"obsidian");
+    return {};
+  });
+  const widths={"2":[27,73],"3":[22,46,32],"1":[100],"4":[50,50],"5":[0,10,10,40,40],
+    "6":[10,10,10,10,10,10],bad:[10,90],"02":[10,90],"7":[10,10,10,10,10,10,"40"]};
+  manager.app.vault={configDir:"custom",adapter:{read:async path=>{
+    assert.equal(path,"custom/plugins/table-cell-copy/data.json");
+    return JSON.stringify({widths,tables77:true});
+  }}};
+  let saved;
+  manager.saveData=async data=>saved=data;
+  await tables.exports.importWidths(manager);
+  assert.deepEqual(saved.tableWidths77,{"2":[27,73],"3":[22,46,32]});
+  assert.equal(saved.tables77,false);
+  assert.equal(saved.textExt,defaults.textExt);
+  assert.ok(!themeCss.includes("fm77-table-dragging"));
+  cleanup();
+  console.log("Table defaults, duplicate plugin guard, teardown and legacy width validation passed");
+}
+checkTables();
+
+// F07: internal links must be scoped to Windows Markdown tables only.
+for(const option of ["plain","inert"]){
+  const prefix="body.mod-windows.fm77-table-"+option+" ";
+  const selectors=themeCss.split("\n").filter(line=>line.includes("internal-link")&&line.includes("fm77-table-"+option));
+  assert.deepEqual(selectors,[
+    prefix+".markdown-preview-view .el-table table a.internal-link,",
+    prefix+".markdown-source-view.is-live-preview .cm-table-widget :is(a.internal-link, .cm-hmd-internal-link) {"
+  ]);
+  const rules=themeCss.split(selectors[1])[1].split("}")[0];
+  assert.equal(rules.includes("pointer-events: none"),option==="inert");
+  assert.equal(rules.includes("color: inherit"),option==="plain");
+}
+console.log("F07 Windows-only internal link selector and switch isolation passed");

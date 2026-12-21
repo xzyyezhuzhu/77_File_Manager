@@ -1,0 +1,93 @@
+/* 表格优化 · 实时预览与阅读视图 */
+body { --fm77-table-gap: 12px; }
+.markdown-preview-view .el-table,
+.markdown-source-view.mod-cm6.is-live-preview .cm-table-widget {
+  --table-header-weight: 400;
+  --table-header-size: var(--table-text-size);
+  --table-header-color: var(--text-normal);
+  --table-header-background: var(--table-background);
+}
+.markdown-source-view.mod-cm6.is-live-preview .cm-table-widget .table-wrapper {
+  width: 100%;
+}
+:is(.markdown-preview-view .el-table, .markdown-source-view.mod-cm6.is-live-preview .cm-table-widget) table {
+  width: 100% !important;
+  table-layout: fixed;
+}
+:is(.markdown-preview-view .el-table, .markdown-source-view.mod-cm6.is-live-preview .cm-table-widget) th {
+  box-sizing: border-box;
+  font-weight: 400 !important;
+  font-size: inherit;
+  text-transform: none !important;
+  letter-spacing: normal;
+}
+:is(.markdown-preview-view .el-table, .markdown-source-view.mod-cm6.is-live-preview .cm-table-widget) :is(td,th,.table-cell-wrapper,.cm-line) {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+/* 三列按 22 / 46 / 32 分配，其他列数等宽。 */
+:is(.markdown-preview-view .el-table, .markdown-source-view.mod-cm6.is-live-preview .cm-table-widget) thead tr:has(> th:nth-child(3):last-child) {
+  & > th:first-child { width: 22%; }
+  & > th:nth-child(2) { width: 46%; }
+  & > th:last-child { width: 32%; }
+}
+.markdown-preview-view .markdown-preview-section > div:has(> :is(h1,h2,h3,h4,h5,h6)):has(+ .el-table) > :is(h1,h2,h3,h4,h5,h6) {
+  margin-bottom: 0 !important;
+}
+.markdown-preview-view :is(.el-h1,.el-h2,.el-h3,.el-h4,.el-h5,.el-h6) + .el-table table {
+  margin-top: var(--fm77-table-gap) !important;
+}
+/* 留出原生拖动手柄的位置，压缩空白行。 */
+.markdown-source-view.mod-cm6.is-live-preview .HyperMD-header + .cm-line:has(> br:only-child):has(+ .cm-table-widget) {
+  height: 2px !important;
+  min-height: 0 !important;
+  line-height: 2px !important;
+  padding-block: 0 !important;
+}
+/* Independent switches for link appearance and click behavior. */
+body.fm77-table-plain {
+  & .markdown-preview-view .el-table table :is(a.external-link,a[href^="mailto:"],a[href^="https:"],a[href^="http:"]),
+  & .markdown-source-view.is-live-preview .cm-table-widget :is(.cm-url,.cm-link,.cm-hmd-barelink,.cm-hmd-email,a.external-link,a[href^="mailto:"]) {
+    color: inherit !important;
+    text-decoration: none !important;
+    background-image: none !important;
+    padding-inline-end: 0 !important;
+  }
+}
+body.fm77-table-inert {
+  & .markdown-preview-view .el-table table :is(a.external-link,a[href^="mailto:"],a[href^="https:"],a[href^="http:"]),
+  & .markdown-source-view.is-live-preview .cm-table-widget :is(.cm-url,.cm-link,.cm-hmd-barelink,.cm-hmd-email,a.external-link,a[href^="mailto:"]) {
+    pointer-events: none !important;
+  }
+}
+/* 保留拖动手柄，缩短标题后的实际间隔。 */
+.markdown-source-view.mod-cm6.is-live-preview .HyperMD-header + .cm-line:has(> br:only-child) + .cm-table-widget {
+  padding-top: calc(var(--fm77-table-gap) - 2px);
+}
+
+body :is(th,td).fm77-table-hover {
+  background-color: color-mix(in srgb, var(--text-normal) 5%, var(--background-primary)) !important;
+}
+body button.fm77-table-copy.clickable-icon {
+  position: fixed;
+  z-index: var(--layer-popover, 30);
+  width: 23px; height: 23px; padding: 4px;
+  border: none; border-radius: 5px; box-shadow: none;
+  background: var(--background-secondary);
+  color: var(--text-muted); cursor: pointer;
+  --icon-size: 15px;
+}
+body button.fm77-table-copy.clickable-icon:hover {
+  color: var(--text-normal); background: var(--background-modifier-border);
+}
+body button.fm77-table-copy.copied {color: var(--color-green);}
+.fm77-table-guide {
+ position:fixed; width:2px; background:var(--interactive-accent);
+ opacity:.64; pointer-events:none; z-index:20;
+}
+body.fm77-table-dragging .fm77-table-guide {opacity:1}
+body.fm77-table-dragging,body.fm77-table-dragging *,
+body .fm77-table-edge,body .fm77-table-edge * {
+ cursor: col-resize !important;
+}
+body.fm77-table-dragging * {user-select:none !important;}

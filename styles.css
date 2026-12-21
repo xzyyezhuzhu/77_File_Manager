@@ -68,7 +68,7 @@ input.fm77-find{width:100%}
 
 .fm77-advanced textarea.fm77-ext-list{width:100%;resize:vertical;min-height:72px;padding:12px;line-height:1.55;font-family:var(--font-monospace)}
 .fm77-ext-actions{display:flex;align-items:center;justify-content:space-between;margin:8px 0 16px;gap:12px;font-size:var(--font-ui-small);color:var(--text-muted)}
-.workspace-leaf-content[data-type="fm77-plain-text"] .fm77-text{padding:0;display:flex;flex-direction:column;overflow:hidden}
+.workspace-leaf-content:is([data-type="fm77-plain-text"],[data-type="fm77-scratch"]) .fm77-text{padding:0;display:flex;flex-direction:column;overflow:hidden}
 
 .fm77-warning{padding:10px;color:var(--text-warning)}
 .fm77-text .cm-editor{height:100%;min-height:0;flex:1;background:var(--background-primary);color:var(--text-normal);font-size:var(--font-text-size,16px)}
@@ -219,4 +219,23 @@ input.fm77-find{width:100%}
   --tab-background-active: color-mix(in srgb, var(--color-yellow) 30%, var(--background-primary));
   background-color: var(--tab-background-active) !important;
   transition: none;
+}
+.fm77-text .cm-editor.fm77-nowrap .cm-scroller::-webkit-scrollbar:horizontal{height:10px}
+.fm77-text .cm-editor.fm77-nowrap .cm-scroller::-webkit-scrollbar-thumb:horizontal{background:var(--scrollbar-thumb-bg);border-radius:5px}
+.fm77-attachments{max-height:25vh;overflow:auto;overflow-wrap:anywhere}
+.modal-content input.fm77-save-path{width:100%}
+.fm77-location{display:flex;align-items:center;gap:12px;justify-content:space-between;margin-top:12px}
+.fm77-location button{max-width:75%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}
+.fm77-lang button{font-size:var(--font-ui-small);height:26px}
+
+/* 1.1.7: Windows only. Keep internal-link appearance and hit testing independent. */
+body.mod-windows.fm77-table-plain .markdown-preview-view .el-table table a.internal-link,
+body.mod-windows.fm77-table-plain .markdown-source-view.is-live-preview .cm-table-widget :is(a.internal-link, .cm-hmd-internal-link) {
+  color: inherit !important;
+  text-decoration: none !important;
+  background-image: none !important;
+}
+body.mod-windows.fm77-table-inert .markdown-preview-view .el-table table a.internal-link,
+body.mod-windows.fm77-table-inert .markdown-source-view.is-live-preview .cm-table-widget :is(a.internal-link, .cm-hmd-internal-link) {
+  pointer-events: none !important;
 }
