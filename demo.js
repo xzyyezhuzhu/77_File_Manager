@@ -7,7 +7,7 @@ module.exports=function demo(index,en=false){
  const box=(x,y,w,h,c=white,r=7,attr="")=>'<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" rx="'+r+'" fill="'+c+'" '+attr+'/>';
  const rule=(x,y,w,h)=>box(x,y,w,h,"#dfe3ed",0);
  const group=(attr,content)=>'<g '+attr+'>'+content+'</g>';
- const duration=[10,10,10,11,13,10,11][index];
+ const duration=[10,10,10,11,13,10,11,12][index];
  let css="",seq=0,content="",front="";
  function anim(frames,final,easing="ease-in-out"){
    const id="a"+(++seq);
@@ -93,6 +93,32 @@ module.exports=function demo(index,en=false){
    content+=show(67,100,tabs("R1.cfg")+lines(317,147,240));
    content+=group(move(coords),box(0,0,92,34,"none",6,'stroke="'+purple+'" stroke-width="2.5"'));
 
+ }else if(index===7){
+   content+=caption(0,19,tr("点击右上角的对焦图标","Click the focus icon at the top right"))+
+     caption(20,42,tr("只突出当前文件，正文位置不变","Keep the current file visible without moving the page"))+
+     caption(43,64,tr("移入侧栏，查看完整目录","Hover over the sidebar to reveal the folders and files"))+
+     caption(65,100,tr("回到正文，其他名称淡入灰条","Return to the page to turn other names into bars"));
+   content+=box(12,49,596,237)+box(13,50,110,235,bg)+rule(123,50,1,234)+rule(296,50,1,234)+
+     rule(297,91,310,1)+text(315,76,"Lab  /",muted,15)+text(368,76,"OSPF",ink,15)+
+     text(318,138,"OSPF",ink,26,'font-weight="650"')+lines(318,159,244)+lines(318,227,200);
+   const crossfade=quiet=>anim([[0,0],[15,0],[19,1],[43,1],[46,0],[63,0],[67,1],[92,1],[97,0],[100,0]]
+     .map(([t,n])=>[t,"opacity:"+(quiet?n:1-n)]),"opacity:"+Number(quiet));
+   let names=box(21,70,94,34,wash)+text(140,80,"Lab",muted,16)+rule(124,94,172,1),bars="";
+   for(const [i,name] of ["Lab","Docs","Notes","Cloud","Code"].entries()){
+     names+=text(33,93+i*39,name,i?ink:purple,16);
+     bars+=box(32,83+i*39,[50,62,48,65,53][i],8,"#d7dbe4",4);
+   }
+   for(const [i,name] of ["VLAN","BGP","OSPF","ACL","DNS"].entries()){
+     const y=102+i*36;
+     const row=text(164,y+21,name+".md",ink,15)+box(143,y+10,12,3,"#36bc90",1)+box(143,y+15,9,3,"#efac41",1)+box(143,y+20,13,3,"#e06f5c",1);
+     if(i===2)content+=box(132,y,155,31,"#eef0f4")+row;
+     else{names+=row;bars+=box(144,y+13,[76,99,0,66,88][i],6,"#e4e6ec",3)}
+   }
+   content+=group(crossfade(false),names)+group(crossfade(true),bars)+
+     show(15,93,box(557,56,34,30,wash))+
+     '<g stroke="'+purple+'" stroke-width="2" stroke-linecap="round" fill="none"><path d="M565 67v-5h5m8 0h5v5m0 8v5h-5m-8 0h-5v-5"/><circle cx="574" cy="71" r="4"/></g>'+
+     show(71,93,box(363,57,53,26,"none",5,'stroke="'+purple+'" stroke-width="2"'));
+   pointer([[0,425,192],[14,574,71],[17,574,71],[28,441,162],[37,441,162],[46,202,118],[55,189,190],[61,211,190],[70,403,159],[74,403,159],[92,483,207]],[1,9]);
  }else{
    const md=index===6;
    const rows=["interface GigabitEthernet0/0/1","ip address 10.8.0.1 255.255.255.0","BGP 65001  Established","undo shutdown"];

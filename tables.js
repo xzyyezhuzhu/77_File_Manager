@@ -41,6 +41,7 @@ function start(plugin,tr){
     const win=doc.defaultView,life=module.addChild(new Component());
     const base=doc.head.appendChild(doc.createElement("style")),rules=new Map();
     base.textContent=require("./tables.css");
+    doc.body.classList.toggle("fm77-table-light",!plugin.s.tableBold77);
     doc.body.classList.toggle("fm77-table-plain",!!plugin.s.tablePlain77);
     doc.body.classList.toggle("fm77-table-inert",!!plugin.s.tableInert77);
     const button=doc.createElement("button"),guide=doc.createElement("div");
@@ -174,7 +175,7 @@ function start(plugin,tr){
     life.register(()=>{
       abort();windows.delete(doc);base.remove();
       for(const style of rules.values())style.remove();
-      doc.body?.classList.remove("fm77-table-plain","fm77-table-inert");
+      doc.body?.classList.remove("fm77-table-light","fm77-table-plain","fm77-table-inert");
     });
   };
   attach(document);

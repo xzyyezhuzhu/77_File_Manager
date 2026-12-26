@@ -14,6 +14,18 @@ In **Settings → Community plugins → Browse**, search for **77 File Manager**
 
 These demos use fictional network configurations and show **1.1.0**. For offline walkthroughs, open **Guide and demos** in the plugin settings.
 
+## Focus mode and closing tabs
+
+Use the focus icon in the document header to replace other names with gray bars while keeping the current file visible. Hover over the lists or press Option + ← (Alt + ← on Windows) to reveal them. Pane widths stay fixed. Under Advanced settings → Focus you can keep grayscale top-level icons.
+
+The title stays outlined while the document has focus. Closing the last tab clears the second pane and returns focus to the first pane. Press → to browse a folder.
+
+Under Advanced settings → Highlighting, pick a default language for untagged blocks. This is off by default and leaves explicit tags and note contents unchanged. Bold table headers are on by default in Tables.
+
+Rename from the context menu or press F2 to select the name without its extension. Replacing the whole name without a suffix keeps the original extension. To change file type, select all and enter the full name with a new extension. Folder names remain fully selected.
+
+Right-click empty space in the first pane and choose **Copy path** for the absolute vault path. In the second pane, the same command copies the selected top-level folder even when a nested folder is expanded.
+
 ## Give every .txt file a book icon
 
 Right-click `123.txt`, choose **Change icon · All .txt files…**, search for `book`, then select **book-open**. Both text files get the new icon. The Markdown note keeps its own.
@@ -28,15 +40,15 @@ Use ↑ and ↓ to browse folders and refresh the right pane. Press → to selec
 
 ![Use ↓ and ↑ to browse, → to expand and preview, then switch focus and return with ←](assets/keys-en.webp)
 
-Previewing keeps focus in the list. Press **Option + →** to focus the document and **Option + ←** to return. On Windows use **Alt** instead of Option. The return shortcut also works after clicking the document. Turn off focus switching in **Advanced → Navigation and sorting**.
+Previewing keeps focus in the list. Press **Option + →** to focus the document and **Option + ←** to return. On Windows use **Alt** instead of Option. The return shortcut also works after clicking the document. Turn off focus switching in **Advanced settings → Focus**.
 
 With focus in the file list, press **Option+Cmd+C** (Windows **Ctrl+Shift+C**) to copy absolute paths, one per line.
 
-Enable **Advanced → Plain text → Use scratch notes for new tabs**, then press Cmd+T or Ctrl+T. Choose highlighting per scratch tab. Click **Save as** or press Cmd+S / Ctrl+S and enter a name. Click **Vault root** to browse one level at a time and **Save here** to confirm. Search filters the current level. Names without an extension use .md.
+Enable **Advanced settings → Editor → Use scratch notes for new tabs**, then press Cmd+T or Ctrl+T. Choose highlighting per scratch tab. Click **Save as** or press Cmd+S / Ctrl+S and enter a name. Click **Vault root** to browse one level at a time and **Save here** to confirm. Search filters the current level. Names without an extension use .md.
 
 ## Markdown tables
 
-Enable **Advanced → Markdown tables** to resize columns and copy cell text in Reading view and Live Preview. This module is off by default. Disable the standalone table plugin first. Existing widths are imported when available.
+Enable **Advanced settings → Tables** to resize columns and copy cell text in Reading view and Live Preview. This module is off by default. Disable the standalone table plugin first. Existing widths are imported when available.
 
 Drag a divider to resize tables with the same column count. Press Esc to cancel or double-click to reset that column count. Use the command palette to reset all widths. Plain link styling and blocking mouse clicks are separate opt-in settings.
 

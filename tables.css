@@ -2,7 +2,6 @@
 body { --fm77-table-gap: 12px; }
 .markdown-preview-view .el-table,
 .markdown-source-view.mod-cm6.is-live-preview .cm-table-widget {
-  --table-header-weight: 400;
   --table-header-size: var(--table-text-size);
   --table-header-color: var(--text-normal);
   --table-header-background: var(--table-background);
@@ -16,7 +15,9 @@ body { --fm77-table-gap: 12px; }
 }
 :is(.markdown-preview-view .el-table, .markdown-source-view.mod-cm6.is-live-preview .cm-table-widget) th {
   box-sizing: border-box;
-  font-weight: 400 !important;
+  --fm77-header-weight: 600;
+  --table-header-weight: var(--fm77-header-weight);
+  font-weight: var(--fm77-header-weight) !important;
   font-size: inherit;
   text-transform: none !important;
   letter-spacing: normal;
@@ -91,3 +92,11 @@ body .fm77-table-edge,body .fm77-table-edge * {
  cursor: col-resize !important;
 }
 body.fm77-table-dragging * {user-select:none !important;}
+
+body.fm77-table-light :is(.markdown-preview-view .el-table,.markdown-source-view.mod-cm6.is-live-preview .cm-table-widget) th {
+  --fm77-header-weight: 400;
+}
+/* Rendered anchors and CodeMirror link tokens can override the cell's weight. */
+:is(.markdown-preview-view .el-table, .markdown-source-view.mod-cm6.is-live-preview .cm-table-widget) th :is(a, .cm-link, .cm-url, .cm-hmd-barelink, .cm-hmd-email, .cm-hmd-internal-link) {
+  font-weight: var(--fm77-header-weight) !important;
+}

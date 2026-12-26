@@ -145,14 +145,15 @@ console.log("Network palette and interface groups passed");
 assert.deepEqual(syntax.tokens("network")("Bri12 BRIDGE-Aggregation 5 bri1/2 Bri Bridge-Aggregation").map(t=>t[2]),[12,12,12,12,12]);
 
 const makeGuide = require("./demo");
-for(const english of [true,false]) for(let topic=0;topic<7;topic++){
+for(const english of [true,false]) for(let topic=0;topic<8;topic++){
   const svg=makeGuide(topic,english);
   if(!svg.includes("@keyframes") || /NaN|undefined|Infinity/.test(svg)) throw Error("Invalid animation "+topic);
-  if(topic>=5) for(const color of ["#942192","#ff9966","#0080ff","#99cc66"]){
+  if(topic===7){assert.ok(svg.includes(english?"focus icon":"对焦图标"));assert.ok(svg.includes("OSPF.md"))}
+  if(topic===5||topic===6) for(const color of ["#942192","#ff9966","#0080ff","#99cc66"]){
     if(!svg.includes('tspan fill="'+color+'"'))throw Error("Missing Network color "+color);
   }
 }
-console.log("Seven guide animations validated in both languages");
+console.log("Eight guide animations validated in both languages");
 
 // Exercise real filesystem transfers using disposable fixtures only.
 async function testDesktopTransfer(){
@@ -349,7 +350,19 @@ async function testFolderChoice(){
   const back=target=>doc.defaultView.keydown[0]({...enter,key:"ArrowLeft",altKey:true,target});
   back(bodyText);back(doc.body);back({closest:()=>true});
   assert.equal(focus,2);
-  m.s.focusShortcut77=false;back(bodyText);assert.equal(focus,2);
+  leaf.view.file=null;
+  leaf.view.getViewType=()=>"empty";
+  view.left.querySelector=()=>row;
+  back(doc.body);assert.equal(focus,3);
+  leaf.view.getViewType=()=>"search";
+  back(doc.body);assert.equal(focus,3);
+  leaf.view.file=file;
+  m.s.focusShortcut77=false;back(bodyText);assert.equal(focus,3);
+  assert.ok(!("emptyPane77" in defaults));
+  assert.equal(defaults.focusIcons77,false);
+  assert.equal(defaults.focusMode77,false);
+  assert.equal(defaults.fence77,"");
+  assert.equal(defaults.tableBold77,true);
   console.log("Settings close, extension changes, attachment exclusions, quick switcher and keyboard return passed");
 }
 {
@@ -365,7 +378,7 @@ async function testFolderChoice(){
   const switchTab=file=>w.emit("active-leaf-change",{getRoot:()=>w.rootSplit,view:{file}});
   switchTab(f);w.emit("file-open",f);switchTab(g);
   explorer.s.follow=false;switchTab(f);
-  assert.deepEqual(calls,[f,g]);
+  assert.deepEqual(calls,[f,g,f]);
   const vault=new EventEmitter();
   let render;
   window.requestAnimationFrame=fn=>{render=fn;return 1};
@@ -680,3 +693,117 @@ for(const option of ["plain","inert"]){
   assert.equal(rules.includes("color: inherit"),option==="plain");
 }
 console.log("F07 Windows-only internal link selector and switch isolation passed");
+
+// Closing the final document acts once. Browsing must stay available afterwards.
+{
+  const focus={};
+  new Function("module","require",fs.readFileSync("focus.js","utf8"))(focus,()=>({}));
+  const flags=new Set(),file={},classes=()=>({
+    toggle(k,on){if(on)flags.add(k);else flags.delete(k)},
+    add:k=>flags.add(k),remove:k=>flags.delete(k)
+  });
+  const host={ownerDocument:{},classList:classes(),contains:()=>false};
+  const view={contentEl:host,app:{workspace:{getMostRecentLeaf:()=>({view:{file}})}},
+    list:{},input:{hidden:true},pages:new Map(),opened:new Set([1]),s:{focusMode77:true},
+    fileRows77:new Map([[file,{classList:classes()}]]),register(){},registerDomEvent(){},searchBox(){}};
+  focus.exports.sidebar(view);
+  view.updateQuiet77(true);
+  assert.ok(flags.has("fm77-reading")&&flags.has("fm77-quiet"));
+  view.focusSide77(true);
+  assert.ok(!flags.has("fm77-quiet"));
+  view.syncEmpty77(true);
+  assert.equal(view.opened.size,0);
+  assert.ok(flags.has("fm77-blank"));
+  view.opened.add(1);
+  view.syncEmpty77(true);
+  assert.equal(view.opened.size,1);
+
+  assert.ok(flags.has("fm77-blank"));
+  view.showSecond77();
+  view.syncEmpty77(true);
+  assert.ok(!flags.has("fm77-blank"));
+  console.log("Focus, keyboard reveal, collapse, blank and manual reopen passed");
+}
+
+{
+  let copy;
+  class Menu {
+    addSeparator(){}
+    showAtMouseEvent(){}
+    addItem(build){
+      build({setTitle(title){assert.equal(title,"复制路径");return this},
+        setIcon(){return this},onClick(fn){copy=fn}});
+    }
+  }
+  const {manager,cleanup}=fixture(true,false,{Menu});
+  const root={path:"/"},base="/Users/test/Documents/zhuzhu";
+  manager.app.vault={getRoot:()=>root,adapter:{getBasePath:()=>base,getFullPath:path=>base+"/"+path}};
+  manager.createItems=()=>{};
+  const paths=[];
+  const event={preventDefault(){},stopPropagation(){},view:{navigator:{clipboard:{writeText:path=>paths.push(path)}}}};
+  manager.blankMenu(event,root);copy();
+  manager.blankMenu(event,{path:"Postgraduate/00_笔记"},{path:"Postgraduate"});copy();
+  manager.blankMenu(event,{path:"Code"});copy();
+  assert.deepEqual(paths,[base,base+"/Postgraduate",base+"/Code"]);
+  cleanup();
+  console.log("Blank area vault and selected folder paths passed");
+}
+
+// Table header weight must not depend on the plain-link or click switches.
+{
+  const css=fs.readFileSync("tables.css","utf8");
+  const rule=css.split("/* Rendered anchors")[1].split("}")[0];
+  assert.match(rule,/\.markdown-preview-view .*\.cm-table-widget\) th :is\(a,/);
+  for(const token of ["cm-link","cm-url","cm-hmd-barelink","cm-hmd-email","cm-hmd-internal-link"])assert.ok(rule.includes("."+token));
+  assert.match(rule,/font-weight: var\(--fm77-header-weight\) !important/);
+  assert.doesNotMatch(rule,/table-plain|table-inert|pointer-events|\btd\b/);
+  assert.match(css,/fm77-table-light [^{]+ th\s*\{\s*--fm77-header-weight: 400/);
+  console.log("Table header link scope and independent weight passed");
+}
+
+async function renameRegression77(mac){
+  let input,button,renamed,created,closed;
+  class TFolder{}
+  class Modal{
+    titleEl={setText(){}};
+    contentEl={
+      createEl:()=>input={style:{},focus(){},setSelectionRange(a,b){this.selectionStart=a;this.selectionEnd=b}},
+      createDiv:()=>({createEl:()=>button={click(){return this.onclick()}}})
+    };
+    open(){}
+    close(){closed=true}
+  }
+  const {manager:m,cleanup}=fixture(mac,false,{Modal,TFolder});
+  const parent={isRoot:()=>false,path:"Lab"};
+  m.app.vault={getAbstractFileByPath:path=>path==="Lab/已有.md",getRoot:()=>null,
+    create:async path=>{created=path;return {extension:"md"}}};
+  m.app.fileManager={renameFile:async(f,path)=>{renamed=path}};
+  m.remember77=()=>{};m.openEntry=async()=>{};
+  for(const [original,selection,replacement,all,expected] of [
+    ["test.md","test","新名称",false,"新名称.md"],
+    ["test.md","test","全选",true,"全选.md"],
+    ["test.md","test","完整.md",false,"完整.md"],
+    ["test.md","test","指定.txt",true,"指定.txt"],
+    ["test.md","test","已有",true,null],
+    ["test.md","test","",false,null],
+    ["test.md","test","test",false,null],
+    ["test.md","test","CON",false,null],
+    ["v1.0.MD","v1.0","版本2.0",false,"版本2.0.MD"],
+    ["a.excalidraw.md","a","新图",false,"新图.excalidraw.md"],
+    ["a.txt","a","记录",true,"记录.txt"],
+    ["LICENSE","LICENSE","说明",false,"说明"],
+    ["目录.1","目录.1","目录",false,"目录"]
+  ]){
+    const f=Object.assign(original==="目录.1"?new TFolder():{},{name:original,parent,path:"Lab/"+original});
+    renamed=null;closed=false;m.editName(f,"rename");
+    assert.equal(input.value.slice(input.selectionStart,input.selectionEnd),selection);
+    input.value=replacement+(all?"":input.value.slice(input.selectionEnd));
+    input.selectionStart=replacement.length;
+    input.onkeydown({key:"Enter",isComposing:true});assert.equal(renamed,null);
+    await button.onclick();assert.equal(renamed,expected&&"Lab/"+expected,original+" "+replacement);
+    assert.equal(closed,!!expected||replacement==="test");
+  }
+  m.editName(parent,"file");input.value="新建";await button.onclick();assert.equal(created,"Lab/新建.md");
+  cleanup();
+}
+Promise.all([renameRegression77(true),renameRegression77(false)]).then(()=>console.log("Rename selection and extension protection passed on both platform fixtures"));

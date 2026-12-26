@@ -174,7 +174,7 @@ input.fm77-find{width:100%}
 :is(.fm77-text,.fm77-code,.markdown-source-view) .vrp77-12{color:#ff9966}
 :is(.fm77-text,.fm77-code,.markdown-source-view) .vrp77-13{color:#0080ff}
 :is(.fm77-text,.fm77-code,.markdown-source-view) .vrp77-14{color:#99cc66}
-.fm77 .fm77-row:focus-visible{outline:2px solid var(--interactive-accent);outline-offset:-2px;background-color:var(--background-secondary-alt)}
+.fm77.fm77-keyboard .fm77-row:focus,.fm77 .fm77-row:focus-visible{outline:2px solid var(--interactive-accent);outline-offset:-2px;background-color:var(--background-secondary-alt)}
 .fm77-right>.fm77-list{padding-top:0}
 .fm77-right .fm77-group>.fm77-dir{border-radius:0}
 .view-header .view-header-title:hover:not(:focus){background-color:var(--background-modifier-hover);color:var(--text-normal);border-radius:var(--radius-s);cursor:pointer}
@@ -239,3 +239,42 @@ body.mod-windows.fm77-table-inert .markdown-preview-view .el-table table a.inter
 body.mod-windows.fm77-table-inert .markdown-source-view.is-live-preview .cm-table-widget :is(a.internal-link, .cm-hmd-internal-link) {
   pointer-events: none !important;
 }
+
+/* Reading focus never changes the pane geometry or its scroll offsets. */
+.fm77-focus-toggle[aria-pressed=true]{background:var(--background-modifier-hover);color:var(--text-normal);box-shadow:inset 0 0 0 1px var(--background-modifier-border-hover)}
+.fm77-quiet .fm77-row:not(.fm77-reading){background:transparent;outline:none}
+.fm77-left .fm77-file{position:relative}
+.fm77 .fm77-row::before{content:"";position:absolute;pointer-events:none;inset-inline-start:12px;top:50%;transform:translateY(-50%);height:6px;width:56%;max-width:128px;border-radius:99px;background:var(--text-normal);opacity:0}
+.fm77 .fm77-row:nth-child(3n+1)::before{width:66%}
+.fm77 .fm77-row:nth-child(3n+2)::before{width:46%}
+.fm77-quiet .fm77-row:not(.fm77-reading)::before{opacity:.105}
+.fm77-quiet .fm77-row:is(.fm77-top,.fm77-dir)::before{height:8px;opacity:.15}
+.fm77-quiet.fm77-keep-icons .fm77-top:has(:is(.fm77-symbol,.fm77-book,.fm77-icon))::before{inset-inline-start:37px;max-width:max(0px,100% - 45px)}
+.fm77-quiet .fm77-group>.fm77-dir:not(.fm77-reading){background:var(--background-primary);box-shadow:none}
+.fm77-quiet .fm77-row:not(.fm77-reading) :is(.fm77-name,.fm77-path){opacity:0}
+.fm77-quiet .fm77-row:not(.fm77-reading) :is(.fm77-mark,.fm77-symbol,.fm77-icon,.fm77-book){opacity:0}
+.fm77-quiet.fm77-keep-icons .fm77-left .fm77-top :is(.fm77-symbol,.fm77-icon,.fm77-book){opacity:.5;filter:grayscale(1)}
+.fm77-quiet .fm77-reading{background:color-mix(in srgb,var(--text-normal) 8%,transparent)}
+
+.fm77-quiet :is(.fm77-crumbs,.fm77-divider,.fm77-more,.fm77-empty){opacity:0}
+.fm77-quiet .fm77-bar{opacity:.22;filter:grayscale(1)}
+.fm77-quiet .fm77-branch{border-color:transparent}
+@media (prefers-reduced-motion:no-preference){
+ .fm77 .fm77-row::before{transition:opacity 100ms ease-out}
+ .fm77-quiet .fm77-row::before{transition:opacity 210ms ease-out 90ms}
+ .fm77 :is(.fm77-row,.fm77-row>span,.fm77-bar,.fm77-crumbs,.fm77-divider,.fm77-branch,.fm77-more){transition:opacity 150ms ease-out,filter 150ms ease-out,background-color 150ms ease-out,border-color 150ms ease-out}
+ .fm77-quiet :is(.fm77-row,.fm77-row>span,.fm77-bar,.fm77-crumbs,.fm77-divider,.fm77-branch,.fm77-more){transition-duration:310ms}
+}
+.fm77-blank>.fm77-right>*{visibility:hidden}
+
+/* The focus outline tracks the live title through renames and pane resizes. */
+.mod-root .workspace-leaf-content:has(>.view-content:focus-within)>.view-header .view-header-title{
+ outline:2px solid var(--interactive-accent);outline-offset:2px;border-radius:3px
+}
+.fm77-settings .fm77-categories{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,112px),1fr));gap:5px;padding:6px;background:var(--background-secondary);border-radius:12px;margin-bottom:16px}
+.fm77-settings .fm77-categories button{display:flex;align-items:center;justify-content:center;gap:6px;font-size:var(--font-ui-small);min-height:34px;height:auto;white-space:normal;padding:6px;color:var(--text-muted);background:transparent;border-radius:8px;box-shadow:none}
+.fm77-settings .fm77-categories button:hover{background:var(--background-modifier-hover);color:var(--text-normal)}
+.fm77-settings .fm77-categories button[aria-pressed=true]{background:var(--background-primary);color:var(--text-accent);box-shadow:var(--shadow-s);font-weight:600}
+.fm77-categories svg{display:block;width:15px;height:15px}
+.fm77-settings .fm77-section[hidden]{display:none}
+.fm77-section>.setting-item-heading:first-child{margin-top:0;padding-top:0}
